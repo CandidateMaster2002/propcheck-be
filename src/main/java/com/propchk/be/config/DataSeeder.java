@@ -26,7 +26,7 @@ public class DataSeeder implements CommandLineRunner {
         try {
             jdbcTemplate.execute("ALTER TABLE users DROP CONSTRAINT IF EXISTS users_role_check");
             jdbcTemplate.execute(
-                "ALTER TABLE users ADD CONSTRAINT users_role_check CHECK (role IN ('ADMIN', 'SUPER_ADMIN', 'SALES', 'CITY_HEAD', 'CUSTOMER', 'VALIDATOR'))"
+                "ALTER TABLE users ADD CONSTRAINT users_role_check CHECK (role IN ('ADMIN', 'SUPER_ADMIN', 'SALES', 'CITY_HEAD', 'CITY_LEAD', 'CUSTOMER', 'VALIDATOR', 'OTHER'))"
             );
         } catch (Exception e) {
             logger.debug("Skipped users_role_check constraint update: {}", e.getMessage());

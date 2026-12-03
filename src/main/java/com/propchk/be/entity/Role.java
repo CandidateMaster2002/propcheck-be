@@ -7,5 +7,6 @@ public enum Role {
     CITY_HEAD,
     CITY_LEAD,
     CUSTOMER,
-    VALIDATOR
+    VALIDATOR,
+    OTHER
 }

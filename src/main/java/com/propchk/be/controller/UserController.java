@@ -45,6 +45,12 @@ public class UserController {
         return new ResponseEntity<>(summary, HttpStatus.CREATED);
     }
 
+    @PostMapping("/other")
+    public ResponseEntity<UserSummary> createOtherUser(@Valid @RequestBody CreateSalesRequest request) {
+        UserSummary summary = userService.createOtherUser(request);
+        return new ResponseEntity<>(summary, HttpStatus.CREATED);
+    }
+
     @GetMapping
     public ResponseEntity<List<UserSummary>> listUsers(@RequestParam(required = false, name = "role") String role) {
         List<UserSummary> users = userService.listUsers(role);
