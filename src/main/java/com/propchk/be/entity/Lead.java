@@ -58,6 +58,9 @@ public class Lead {
     @jakarta.persistence.Transient
     private Long currentBookingId;
 
+    @jakarta.persistence.Transient
+    private String currentBookingType;
+
     // Payment fields (sourced from Zoho CRM financial data)
     private String estimateNo;
     private String retainerNo;

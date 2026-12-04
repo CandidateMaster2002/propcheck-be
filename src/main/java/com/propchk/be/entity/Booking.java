@@ -44,6 +44,15 @@ public class Booking {
     /** Set by City Head — references Engineer.employeeNumber */
     private String engineerEmployeeNumber;
 
+    /** Assigned Validator — Engineer.employeeNumber (if engineer) or null (if City Head user) */
+    private String validatorEmployeeNumber;
+
+    /** Assigned Validator User.id (if City Head) */
+    private Long validatorUserId;
+
+    /** Display name of assigned Validator */
+    private String validatorName;
+
     /**
      * PENDING_APPROVAL — customer with partial payment, awaiting sales approval
      * PENDING_ENGINEER_ASSIGNMENT — approved, awaiting city head to assign engineer

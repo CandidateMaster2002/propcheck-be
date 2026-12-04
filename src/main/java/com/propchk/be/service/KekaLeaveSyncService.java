@@ -81,22 +81,21 @@ public class KekaLeaveSyncService {
 
         logger.info("Fetched {} leave records from Keka", allLeaves.size());
 
-        // Delete all existing leaves in the sync window and replace
-        leaveRepository.deleteAll(leaveRepository.findAllApprovedLeavesOnDate(today));
+        // Replace synced leaves cleanly to avoid duplicates across repeated syncs
+        leaveRepository.deleteAll();
         leaveRepository.flush();
 
         List<EngineerLeave> toSave = new ArrayList<>();
         for (Map<String, Object> lv : allLeaves) {
-            String status = str(lv, "status");
-            // Only store Approved or Pending leaves
-            if (!"Approved".equalsIgnoreCase(status) && !"Pending".equalsIgnoreCase(status)) continue;
+            String normalizedStatus = normalizeLeaveStatus(lv.get("status"));
+            if (normalizedStatus == null) continue;
 
             EngineerLeave leave = new EngineerLeave();
             leave.setEmployeeNumber(str(lv, "employeeNumber"));
-            leave.setLeaveTypeName(leaveTypeMap.getOrDefault(str(lv, "leaveTypeId"), str(lv, "leaveTypeId")));
+            leave.setLeaveTypeName(extractLeaveTypeName(lv, leaveTypeMap));
             leave.setFromDate(parseDate(str(lv, "fromDate")));
             leave.setToDate(parseDate(str(lv, "toDate")));
-            leave.setStatus(status);
+            leave.setStatus(normalizedStatus);
             leave.setRequestedOn(parseDate(str(lv, "requestedOn")));
             leave.setSyncedAt(Instant.now());
             toSave.add(leave);
@@ -133,6 +132,34 @@ public class KekaLeaveSyncService {
         } catch (Exception e) {
             return null;
         }
+    }
+
+    @SuppressWarnings("unchecked")
+    private String extractLeaveTypeName(Map<String, Object> lv, Map<String, String> leaveTypeMap) {
+        Object selObj = lv.get("selection");
+        if (selObj instanceof List<?> selList && !selList.isEmpty() && selList.get(0) instanceof Map<?, ?> first) {
+            Object name = first.get("leaveTypeName");
+            if (name != null && !name.toString().isBlank()) return name.toString();
+            Object id = first.get("leaveTypeIdentifier");
+            if (id != null && leaveTypeMap.containsKey(id.toString())) return leaveTypeMap.get(id.toString());
+        }
+        String typeId = str(lv, "leaveTypeId");
+        return leaveTypeMap.getOrDefault(typeId, typeId);
+    }
+
+    private String normalizeLeaveStatus(Object statusObj) {
+        if (statusObj == null) return null;
+        if (statusObj instanceof Number n) {
+            return switch (n.intValue()) {
+                case 1 -> "Approved";
+                case 0 -> "Pending";
+                default -> null;
+            };
+        }
+        String s = statusObj.toString().trim();
+        if ("1".equals(s) || "Approved".equalsIgnoreCase(s)) return "Approved";
+        if ("0".equals(s) || "Pending".equalsIgnoreCase(s)) return "Pending";
+        return null;
     }
 
     private String str(Map<String, Object> map, String key) {

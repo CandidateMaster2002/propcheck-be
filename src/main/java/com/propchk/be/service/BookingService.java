@@ -358,9 +358,11 @@ public class BookingService {
         booking.setUpdatedAt(Instant.now());
         Booking saved = bookingRepository.save(booking);
 
-        // Two-Way Sync: Notify external B2C Admin Portal
+        // Two-Way Sync: Notify external B2C Admin Portal & update Lead's assigned engineer name
         leadRepository.findById(saved.getLeadId()).ifPresent(lead -> {
             engineerRepository.findByEmployeeNumber(req.getEngineerEmployeeNumber()).ifPresent(eng -> {
+                lead.setInspectionDoneBy(eng.getName());
+                leadRepository.save(lead);
                 adminPortalSyncService.notifyEngineerAssigned(lead, saved, eng);
             });
         });
@@ -662,6 +664,9 @@ public class BookingService {
         leadToUpdate.setInspectionDateAndTime(req.getDate() + " " + req.getSlotTime());
         leadRepository.save(leadToUpdate);
 
+        // Two-Way Sync: Notify B2C Admin Portal of rescheduled date/time
+        adminPortalSyncService.notifyBookingCreated(leadToUpdate, saved);
+
         try {
             teamsNotificationService.sendRescheduleAlertNotification(saved, leadToUpdate, oldDate, newDate, role);
         } catch (Exception e) {
@@ -701,8 +706,13 @@ public class BookingService {
                     "Their plan is: '" + (plan != null ? plan : "not set") + "'." +
                     " Only 'Inspection+Re-Inspection' or 'Inspection+Re-Inspection+Interior' plans allow re-inspection booking.");
             }
-            // Prior inspection report must be delivered (reportStatus = "Yes")
-            boolean inspectionDone = "Yes".equalsIgnoreCase(lead.getReportStatus());
+            // Prior inspection report must be delivered (reportStatus = "Yes" or portal booking completed/sent)
+            boolean inspectionDone = "Yes".equalsIgnoreCase(lead.getReportStatus())
+                    || bookingRepository.findByLeadId(lead.getId()).stream().anyMatch(b ->
+                        "INSPECTION_DONE".equals(b.getStatus())
+                        || "VALIDATION_DONE".equals(b.getStatus())
+                        || "REPORT_SENT".equals(b.getStatus())
+                        || "COMPLETED".equals(b.getStatus()));
             if (!inspectionDone) {
                 throw new RuntimeException(
                     "Re-inspection can only be booked after the inspection report has been delivered. " +
@@ -724,5 +734,134 @@ public class BookingService {
         } else {
             throw new RuntimeException("Invalid booking type: " + bookingType + ". Must be INSPECTION or REINSPECTION.");
         }
+    }
+
+    /**
+     * Returns eligible validators: ONLY Users with Role.CITY_HEAD and active Keka Engineers.
+     * Excludes the engineer who performed the inspection (excludeEmployeeNumber).
+     */
+    public List<java.util.Map<String, Object>> getEligibleValidators(String city, String excludeEmployeeNumber) {
+        List<java.util.Map<String, Object>> result = new java.util.ArrayList<>();
+
+        // 1. City Heads
+        for (User u : userRepository.findByRole(com.propchk.be.entity.Role.CITY_HEAD)) {
+            if (city != null && !city.isBlank() && u.getCity() != null
+                    && !u.getCity().isBlank() && !u.getCity().equalsIgnoreCase(city.trim())) {
+                continue;
+            }
+            java.util.Map<String, Object> item = new java.util.LinkedHashMap<>();
+            item.put("validatorType", "CITY_HEAD");
+            item.put("userId", u.getId());
+            item.put("employeeNumber", null);
+            item.put("name", u.getName());
+            item.put("email", u.getEmail());
+            item.put("city", u.getCity() != null ? u.getCity() : "");
+            item.put("label", u.getName() + " (City Lead" + (u.getCity() != null && !u.getCity().isBlank() ? " - " + u.getCity() : "") + ")");
+            result.add(item);
+        }
+
+        // 2. Active Engineers (excluding the one who did the inspection)
+        List<Engineer> engineers = (city != null && !city.isBlank())
+                ? engineerRepository.findByMappedCityAndEmploymentStatusAndExitStatus(city.trim(), 0, 0)
+                : engineerRepository.findByEmploymentStatusAndExitStatus(0, 0);
+        for (Engineer e : engineers) {
+            if (excludeEmployeeNumber != null && !excludeEmployeeNumber.isBlank()
+                    && excludeEmployeeNumber.equalsIgnoreCase(e.getEmployeeNumber())) {
+                continue;
+            }
+            java.util.Map<String, Object> item = new java.util.LinkedHashMap<>();
+            item.put("validatorType", "ENGINEER");
+            item.put("userId", null);
+            item.put("employeeNumber", e.getEmployeeNumber());
+            item.put("name", e.getName());
+            item.put("email", e.getEmail());
+            item.put("city", e.getMappedCity() != null ? e.getMappedCity() : "");
+            item.put("label", e.getName() + " (Engineer" + (e.getMappedCity() != null && !e.getMappedCity().isBlank() ? " - " + e.getMappedCity() : "") + ")");
+            result.add(item);
+        }
+
+        return result;
+    }
+
+    /**
+     * City Lead allots a Validator (must be CITY_HEAD or active Engineer, never the inspection's engineer).
+     */
+    public Booking assignValidator(Long bookingId, Long requestedByUserId, String validatorEmployeeNumber, Long validatorUserId) {
+        Booking booking = bookingRepository.findById(bookingId)
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Booking not found: " + bookingId));
+
+        if (requestedByUserId != null) {
+            User actor = userRepository.findById(requestedByUserId)
+                    .orElseThrow(() -> new ResponseStatusException(HttpStatus.FORBIDDEN, "User not found"));
+            if (actor.getRole() != com.propchk.be.entity.Role.CITY_HEAD && actor.getRole() != com.propchk.be.entity.Role.SUPER_ADMIN) {
+                throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Only City Lead can allot a Validator.");
+            }
+        }
+
+        String vName;
+        String vEmail;
+        String vNumber = null;
+        String vCity = booking.getCity();
+
+        if (validatorUserId != null) {
+            User cityHead = userRepository.findById(validatorUserId)
+                    .orElseThrow(() -> new ResponseStatusException(HttpStatus.BAD_REQUEST, "Validator user not found"));
+            if (cityHead.getRole() != com.propchk.be.entity.Role.CITY_HEAD) {
+                throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Only City Lead or Engineer can become Validator.");
+            }
+            // Guard: if this user's email matches the inspection's engineer email, block
+            if (booking.getEngineerEmployeeNumber() != null && cityHead.getEmail() != null) {
+                engineerRepository.findByEmployeeNumber(booking.getEngineerEmployeeNumber()).ifPresent(eng -> {
+                    if (eng.getEmail() != null && eng.getEmail().equalsIgnoreCase(cityHead.getEmail())) {
+                        throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
+                                "The engineer who performed the inspection cannot be appointed as Validator for the same inspection.");
+                    }
+                });
+            }
+            vName = cityHead.getName();
+            vEmail = cityHead.getEmail();
+            vNumber = "CH-" + cityHead.getId();
+            if (cityHead.getCity() != null && !cityHead.getCity().isBlank()) {
+                vCity = cityHead.getCity();
+            }
+            booking.setValidatorUserId(cityHead.getId());
+            booking.setValidatorEmployeeNumber(null);
+            booking.setValidatorName(vName);
+        } else if (validatorEmployeeNumber != null && !validatorEmployeeNumber.isBlank()) {
+            if (booking.getEngineerEmployeeNumber() != null
+                    && booking.getEngineerEmployeeNumber().equalsIgnoreCase(validatorEmployeeNumber.trim())) {
+                throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
+                        "The engineer who performed the inspection cannot be appointed as Validator for the same inspection.");
+            }
+            Engineer eng = engineerRepository.findByEmployeeNumber(validatorEmployeeNumber.trim())
+                    .orElseThrow(() -> new ResponseStatusException(HttpStatus.BAD_REQUEST, "Engineer not found: " + validatorEmployeeNumber));
+            if (eng.getEmploymentStatus() != 0 || eng.getExitStatus() != 0) {
+                throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Only active Engineers can become Validator.");
+            }
+            vName = eng.getName();
+            vEmail = eng.getEmail();
+            vNumber = eng.getEmployeeNumber();
+            if (eng.getMappedCity() != null && !eng.getMappedCity().isBlank()) {
+                vCity = eng.getMappedCity();
+            }
+            booking.setValidatorEmployeeNumber(eng.getEmployeeNumber());
+            booking.setValidatorUserId(null);
+            booking.setValidatorName(vName);
+        } else {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Select a City Lead or Engineer as Validator.");
+        }
+
+        booking.setUpdatedAt(Instant.now());
+        Booking saved = bookingRepository.save(booking);
+
+        final String finalVName = vName;
+        final String finalVEmail = vEmail;
+        final String finalVNumber = vNumber;
+        final String finalVCity = vCity;
+        leadRepository.findById(booking.getLeadId()).ifPresent(lead ->
+                adminPortalSyncService.notifyValidatorAssigned(lead, saved, finalVName, finalVEmail, finalVNumber, finalVCity)
+        );
+
+        return saved;
     }
 }

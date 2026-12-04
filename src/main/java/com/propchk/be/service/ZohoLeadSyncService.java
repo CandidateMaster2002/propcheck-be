@@ -52,6 +52,11 @@ public class ZohoLeadSyncService {
      */
     @SuppressWarnings("unchecked")
     public int syncLeadWonRecords(boolean force) {
+        return syncLeadWonRecords(force, 0);
+    }
+
+    @SuppressWarnings("unchecked")
+    public int syncLeadWonRecords(boolean force, int limit) {
         String accessToken = zohoTokenService.getAccessToken();
         HttpHeaders headers = new HttpHeaders();
         headers.set("Authorization", "Zoho-oauthtoken " + accessToken);
@@ -96,6 +101,10 @@ public class ZohoLeadSyncService {
 
             java.util.List<Lead> leadsToSave = new java.util.ArrayList<>();
             for (Map<String, Object> record : records) {
+                if (limit > 0 && totalSynced >= limit) {
+                    moreRecords = false;
+                    break;
+                }
                 Lead saved = leadMapper.mapAndSave(record);
                 if (saved != null) {
                     leadsToSave.add(saved);
@@ -104,6 +113,11 @@ public class ZohoLeadSyncService {
             }
 
             logger.info("Synced {} records on page {}.", leadsToSave.size(), page);
+
+            if (limit > 0 && totalSynced >= limit) {
+                moreRecords = false;
+                break;
+            }
 
             // Check pagination
             Map<String, Object> info = (Map<String, Object>) body.get("info");

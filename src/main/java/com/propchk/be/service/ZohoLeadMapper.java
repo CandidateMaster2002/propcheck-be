@@ -1,8 +1,12 @@
 package com.propchk.be.service;
 
+import com.propchk.be.entity.Booking;
+import com.propchk.be.entity.Engineer;
 import com.propchk.be.entity.Lead;
 import com.propchk.be.entity.Role;
 import com.propchk.be.entity.User;
+import com.propchk.be.repository.BookingRepository;
+import com.propchk.be.repository.EngineerRepository;
 import com.propchk.be.repository.LeadRepository;
 import com.propchk.be.repository.UserRepository;
 import org.slf4j.Logger;
@@ -10,6 +14,9 @@ import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Component;
 
 import java.time.Instant;
+import java.time.LocalDate;
+import java.time.LocalDateTime;
+import java.time.OffsetDateTime;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
@@ -27,10 +34,38 @@ public class ZohoLeadMapper {
 
     private final LeadRepository leadRepository;
     private final UserRepository userRepository;
+    private final BookingRepository bookingRepository;
+    private final EngineerRepository engineerRepository;
+    private final AdminPortalSyncService adminPortalSyncService;
 
-    public ZohoLeadMapper(LeadRepository leadRepository, UserRepository userRepository) {
+    private volatile Map<String, Engineer> engineerByNameCache = null;
+    private volatile long engineerCacheLoadedAt = 0;
+
+    public ZohoLeadMapper(LeadRepository leadRepository,
+                          UserRepository userRepository,
+                          BookingRepository bookingRepository,
+                          EngineerRepository engineerRepository,
+                          AdminPortalSyncService adminPortalSyncService) {
         this.leadRepository = leadRepository;
         this.userRepository = userRepository;
+        this.bookingRepository = bookingRepository;
+        this.engineerRepository = engineerRepository;
+        this.adminPortalSyncService = adminPortalSyncService;
+    }
+
+    private Map<String, Engineer> getEngineerByNameMap() {
+        long now = System.currentTimeMillis();
+        if (engineerByNameCache == null || (now - engineerCacheLoadedAt) > 300_000L) {
+            Map<String, Engineer> map = new java.util.HashMap<>();
+            for (Engineer eng : engineerRepository.findAll()) {
+                if (eng.getName() != null) {
+                    map.put(eng.getName().trim().toLowerCase(), eng);
+                }
+            }
+            engineerByNameCache = map;
+            engineerCacheLoadedAt = now;
+        }
+        return engineerByNameCache;
     }
 
     /**
@@ -71,7 +106,7 @@ public class ZohoLeadMapper {
         lead.setDealType(stringOrNull(record, "Property_Type"));
         lead.setBookedBy(extractNameFromMap(record.get("Created_By")));
         lead.setLeadOwner(extractNameFromMap(record.get("Owner")));
-        lead.setInspectionDoneBy(stringOrNull(record, "Inspected_By"));
+        lead.setInspectionDoneBy(firstNonBlank(record, "Inspected_By", "Inspection_Assigned_to"));
         lead.setRemarks(stringOrNull(record, "Remarks"));
         lead.setValidatorName(extractNameFromMap(record.get("Report_Validated_By")));
         lead.setDigitalTwinTagging(stringOrNull(record, "Digital_Twin"));
@@ -124,7 +159,116 @@ public class ZohoLeadMapper {
             }
         }
 
+        // One-way sync Zoho booking state into our bookings table (only if no booking exists yet, so local test changes aren't overwritten)
+        syncBookingFromZohoIfAbsent(saved, record);
+
         return saved;
+    }
+
+    private void syncBookingFromZohoIfAbsent(Lead lead, Map<String, Object> record) {
+        if (lead == null || lead.getId() == null) return;
+        if (!bookingRepository.findByLeadId(lead.getId()).isEmpty()) return;
+
+        String zohoDateStr = lead.getInspectionDateAndTime();
+        String reportSent = lead.getReportStatus();
+        String validatorName = lead.getValidatorName();
+        String inspectionConducted = stringOrNull(record, "Inspection_Conducted");
+        String inspectorName = lead.getInspectionDoneBy();
+
+        boolean isReportSent = isTruthy(reportSent);
+        boolean isValidated = validatorName != null && !validatorName.trim().isEmpty();
+        boolean isInspectionDone = isTruthy(inspectionConducted);
+        boolean hasDate = zohoDateStr != null && !zohoDateStr.trim().isEmpty();
+        boolean hasInspector = inspectorName != null && !inspectorName.trim().isEmpty();
+
+        if (!isReportSent && !isValidated && !isInspectionDone && !hasDate && !hasInspector) {
+            return;
+        }
+
+        LocalDate bookingDate = LocalDate.now();
+        String slotTime = "10:00";
+        String slot = "MORNING";
+
+        if (hasDate) {
+            try {
+                String trimmed = zohoDateStr.trim();
+                if (trimmed.contains("T") && (trimmed.contains("+") || trimmed.endsWith("Z"))) {
+                    OffsetDateTime odt = OffsetDateTime.parse(trimmed);
+                    bookingDate = odt.toLocalDate();
+                    int hour = odt.getHour();
+                    slotTime = String.format("%02d:%02d", hour, odt.getMinute());
+                    slot = hour >= 13 ? "EVENING" : "MORNING";
+                } else if (trimmed.length() >= 16 && (trimmed.contains(" ") || trimmed.contains("T"))) {
+                    String normalized = trimmed.replace(" ", "T").substring(0, 16);
+                    LocalDateTime ldt = LocalDateTime.parse(normalized);
+                    bookingDate = ldt.toLocalDate();
+                    int hour = ldt.getHour();
+                    slotTime = String.format("%02d:%02d", hour, ldt.getMinute());
+                    slot = hour >= 13 ? "EVENING" : "MORNING";
+                } else if (trimmed.length() >= 10) {
+                    bookingDate = LocalDate.parse(trimmed.substring(0, 10));
+                }
+            } catch (Exception e) {
+                logger.debug("Could not parse Zoho inspectionDateAndTime '{}': {}", zohoDateStr, e.getMessage());
+            }
+        }
+
+        String zohoSlot = stringOrNull(record, "Booking_Slot_Inspection");
+        if (zohoSlot != null && zohoSlot.toLowerCase().contains("evening")) {
+            slot = "EVENING";
+            if ("10:00".equals(slotTime)) slotTime = "14:00";
+        }
+
+        Engineer matchedEngineer = null;
+        String empNo = null;
+        if (hasInspector) {
+            matchedEngineer = getEngineerByNameMap().get(inspectorName.trim().toLowerCase());
+            if (matchedEngineer != null) {
+                empNo = matchedEngineer.getEmployeeNumber();
+            }
+        }
+
+        String status;
+        if (isReportSent) {
+            status = "REPORT_SENT";
+        } else if (isValidated) {
+            status = "VALIDATION_DONE";
+        } else if (isInspectionDone) {
+            status = "INSPECTION_DONE";
+        } else if (hasInspector) {
+            status = "CONFIRMED";
+        } else {
+            status = "PENDING_ENGINEER_ASSIGNMENT";
+        }
+
+        Booking b = new Booking();
+        b.setLeadId(lead.getId());
+        b.setBookingType(lead.getInspectionType() != null && lead.getInspectionType().toLowerCase().contains("re")
+                ? "REINSPECTION"
+                : "INSPECTION");
+        b.setCity(lead.getCity() != null && !lead.getCity().trim().isEmpty() ? lead.getCity().trim() : "Hyderabad");
+        b.setDate(bookingDate);
+        b.setSlot(slot);
+        b.setSlotTime(slotTime);
+        b.setEngineerEmployeeNumber(empNo);
+        b.setStatus(status);
+        b.setCreatedByUserId(1L);
+        b.setCreatedAt(Instant.now());
+        b.setUpdatedAt(Instant.now());
+        Booking savedBooking = bookingRepository.save(b);
+
+        if ("PENDING_ENGINEER_ASSIGNMENT".equals(status) || "CONFIRMED".equals(status)) {
+            adminPortalSyncService.notifyBookingCreated(lead, savedBooking);
+            if (matchedEngineer != null) {
+                adminPortalSyncService.notifyEngineerAssigned(lead, savedBooking, matchedEngineer);
+            }
+        }
+    }
+
+    private boolean isTruthy(String val) {
+        if (val == null) return false;
+        String t = val.trim();
+        return t.equalsIgnoreCase("Yes") || t.equalsIgnoreCase("true");
     }
 
     private java.util.Optional<Lead> findExistingByPhoneOrEmail(String phone, String email) {

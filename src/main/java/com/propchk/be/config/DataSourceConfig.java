@@ -79,6 +79,10 @@ public class DataSourceConfig {
         config.setJdbcUrl(dbUrl);
         config.setUsername(username);
         config.setPassword(password);
+        config.setMaximumPoolSize(4);
+        config.setMinimumIdle(1);
+        config.setIdleTimeout(60000);
+        config.setMaxLifetime(600000);
         logger.info("Initializing DataSource with URL: {}", dbUrl);
 
         return new HikariDataSource(config);

@@ -75,26 +75,23 @@ public class KekaEngineerSyncService {
 
         int synced = 0;
         for (Map<String, Object> emp : allEmployees) {
-            // Filter: must be Working + exitStatus None + correct job title
+            // Filter: must be Working (0) + exitStatus None (0) + QC Inspector job title
             int empStatus = getInt(emp, "employmentStatus");
             int exitStatus = getInt(emp, "exitStatus");
             String jobTitle = getJobTitle(emp);
-            
-            // Keka returns workerType as an Integer (0 = Permanent) or sometimes String
-            Object workerTypeObj = emp.get("workerType");
-            boolean isPermanent = false;
-            if (workerTypeObj instanceof Number) {
-                isPermanent = ((Number) workerTypeObj).intValue() == 0;
-            } else if (workerTypeObj != null) {
-                isPermanent = "Permanent".equalsIgnoreCase(workerTypeObj.toString());
-            }
+            String employeeNumber = str(emp, "employeeNumber");
+            if (employeeNumber == null || employeeNumber.isBlank()) continue;
 
-            if (empStatus != 0 || exitStatus != 0 || !isPermanent || !ENGINEER_JOB_TITLES.contains(jobTitle)) {
+            if (empStatus != 0 || exitStatus != 0 || !ENGINEER_JOB_TITLES.contains(jobTitle)) {
+                // If an existing engineer exited or changed role, update status in DB so they are marked inactive
+                engineerRepository.findByEmployeeNumber(employeeNumber).ifPresent(existing -> {
+                    existing.setEmploymentStatus(empStatus);
+                    existing.setExitStatus(exitStatus);
+                    existing.setSyncedAt(Instant.now());
+                    engineerRepository.save(existing);
+                });
                 continue;
             }
-
-            String employeeNumber = str(emp, "employeeNumber");
-            if (employeeNumber == null) continue;
 
             Engineer engineer = engineerRepository.findByEmployeeNumber(employeeNumber)
                     .orElseGet(Engineer::new);

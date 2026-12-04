@@ -16,19 +16,35 @@ public class LeadController {
     private final ZohoLeadSyncService zohoLeadSyncService;
     private final LeadRepository leadRepository;
     private final com.propchk.be.repository.BookingRepository bookingRepository;
+    private final com.propchk.be.repository.EngineerRepository engineerRepository;
+    private final com.propchk.be.repository.UserRepository userRepository;
 
     public LeadController(ZohoLeadSyncService zohoLeadSyncService, 
                           LeadRepository leadRepository,
-                          com.propchk.be.repository.BookingRepository bookingRepository) {
+                          com.propchk.be.repository.BookingRepository bookingRepository,
+                          com.propchk.be.repository.EngineerRepository engineerRepository,
+                          com.propchk.be.repository.UserRepository userRepository) {
         this.zohoLeadSyncService = zohoLeadSyncService;
         this.leadRepository = leadRepository;
         this.bookingRepository = bookingRepository;
+        this.engineerRepository = engineerRepository;
+        this.userRepository = userRepository;
     }
 
     @PostMapping("/sync")
     public ResponseEntity<Map<String, Integer>> syncLeads(
-            @RequestParam(required = false, defaultValue = "false") boolean force) {
-        int count = zohoLeadSyncService.syncLeadWonRecords(force);
+            @RequestParam(required = false, defaultValue = "false") boolean force,
+            @RequestParam(required = false, defaultValue = "false") boolean resetBookings,
+            @RequestParam(required = false, defaultValue = "false") boolean resetAll,
+            @RequestParam(required = false, defaultValue = "0") int limit) {
+        if (resetAll) {
+            bookingRepository.deleteAllInBatch();
+            leadRepository.deleteAllInBatch();
+            userRepository.deleteAllInBatch(userRepository.findByRole(com.propchk.be.entity.Role.CUSTOMER));
+        } else if (resetBookings) {
+            bookingRepository.deleteAllInBatch();
+        }
+        int count = zohoLeadSyncService.syncLeadWonRecords(force, limit);
         return ResponseEntity.ok(Map.of("synced", count));
     }
 
@@ -69,7 +85,8 @@ public class LeadController {
 
         java.util.Map<Long, com.propchk.be.entity.Booking> bookingMap = new java.util.HashMap<>();
         for (com.propchk.be.entity.Booking b : activeBookings) {
-            if (!bookingMap.containsKey(b.getLeadId()) || "CONFIRMED".equals(b.getStatus())) {
+            com.propchk.be.entity.Booking existing = bookingMap.get(b.getLeadId());
+            if (existing == null || (b.getId() != null && existing.getId() != null && b.getId() > existing.getId())) {
                 bookingMap.put(b.getLeadId(), b);
             }
         }
@@ -82,12 +99,26 @@ public class LeadController {
             }
         }
 
+        java.util.Map<String, String> engineerNameByEmpNo = new java.util.HashMap<>();
+        engineerRepository.findAll().forEach(eng -> {
+            if (eng.getEmployeeNumber() != null && eng.getName() != null) {
+                engineerNameByEmpNo.put(eng.getEmployeeNumber(), eng.getName());
+            }
+        });
+
         for (Lead l : leads) {
             com.propchk.be.entity.Booking b = bookingMap.get(l.getId());
             if (b != null) {
                 l.setCurrentBookingStatus(b.getStatus());
                 l.setCurrentAssignedEngineer(b.getEngineerEmployeeNumber());
                 l.setCurrentBookingId(b.getId());
+                l.setCurrentBookingType(b.getBookingType());
+                if (b.getEngineerEmployeeNumber() != null) {
+                    String engName = engineerNameByEmpNo.get(b.getEngineerEmployeeNumber());
+                    if (engName != null) {
+                        l.setInspectionDoneBy(engName);
+                    }
+                }
                 if (l.getInspectionDateAndTime() == null || l.getInspectionDateAndTime().trim().isEmpty()) {
                     l.setInspectionDateAndTime(b.getDate() + " " + b.getSlotTime());
                 }
@@ -95,8 +126,12 @@ public class LeadController {
                 com.propchk.be.entity.Booking inb = inactiveMap.get(l.getId());
                 if (inb != null && "POSTPONED".equals(inb.getStatus())) {
                     l.setCurrentBookingStatus("POSTPONED");
+                    l.setCurrentBookingId(inb.getId());
+                    l.setCurrentBookingType(inb.getBookingType());
                 } else if (inb != null) {
                     l.setCurrentBookingStatus("CANCELLED");
+                    l.setCurrentBookingId(inb.getId());
+                    l.setCurrentBookingType(inb.getBookingType());
                 } else {
                     l.setCurrentBookingStatus("NOT_SCHEDULED");
                 }

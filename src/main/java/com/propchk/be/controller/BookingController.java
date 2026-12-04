@@ -176,22 +176,78 @@ public class BookingController {
         return ResponseEntity.ok(bookingService.markInspectionDone(active.getId(), reportUrl, insScore));
     }
 
-    /** Mark validation as completed */
+    /** Mark validation as completed — LOCKED on web; validation happens only in mobile app */
     @PutMapping("/{id}/mark-validation-done")
-    public ResponseEntity<Booking> markValidationDone(
+    public ResponseEntity<?> markValidationDone(
             @PathVariable Long id,
             @RequestBody(required = false) java.util.Map<String, Object> payload) {
-        String remarks = payload != null && payload.get("remarks") != null ? payload.get("remarks").toString() : null;
-        return ResponseEntity.ok(bookingService.markValidationDone(id, remarks));
+        return ResponseEntity.status(403).body(Map.of(
+                "error", "Validation can only be performed by the assigned Validator in the mobile app."
+        ));
     }
 
     @PutMapping("/for-lead/{leadId}/mark-validation-done")
-    public ResponseEntity<Booking> markValidationDoneByLead(
+    public ResponseEntity<?> markValidationDoneByLead(
             @PathVariable Long leadId,
             @RequestBody(required = false) java.util.Map<String, Object> payload) {
+        return ResponseEntity.status(403).body(Map.of(
+                "error", "Validation can only be performed by the assigned Validator in the mobile app."
+        ));
+    }
+
+    /** Get eligible validators (only City Leads + active Engineers, excluding the inspection's engineer) */
+    @GetMapping("/validators")
+    public ResponseEntity<List<Map<String, Object>>> getEligibleValidators(
+            @RequestParam(required = false) String city,
+            @RequestParam(required = false) String excludeEmployeeNumber) {
+        return ResponseEntity.ok(bookingService.getEligibleValidators(city, excludeEmployeeNumber));
+    }
+
+    /** City Lead allots a Validator for an inspection */
+    @PostMapping("/{id}/assign-validator")
+    public ResponseEntity<Booking> assignValidator(
+            @PathVariable Long id,
+            @RequestBody Map<String, Object> payload) {
+        Long requestedByUserId = payload.get("requestedByUserId") != null ? Long.parseLong(payload.get("requestedByUserId").toString()) : null;
+        String validatorEmployeeNumber = payload.get("validatorEmployeeNumber") != null ? payload.get("validatorEmployeeNumber").toString() : null;
+        Long validatorUserId = payload.get("validatorUserId") != null ? Long.parseLong(payload.get("validatorUserId").toString()) : null;
+        return ResponseEntity.ok(bookingService.assignValidator(id, requestedByUserId, validatorEmployeeNumber, validatorUserId));
+    }
+
+    @PostMapping("/for-lead/{leadId}/assign-validator")
+    public ResponseEntity<Booking> assignValidatorByLead(
+            @PathVariable Long leadId,
+            @RequestBody Map<String, Object> payload) {
         Booking active = getActiveBookingForLead(leadId);
-        String remarks = payload != null && payload.get("remarks") != null ? payload.get("remarks").toString() : null;
-        return ResponseEntity.ok(bookingService.markValidationDone(active.getId(), remarks));
+        Long requestedByUserId = payload.get("requestedByUserId") != null ? Long.parseLong(payload.get("requestedByUserId").toString()) : null;
+        String validatorEmployeeNumber = payload.get("validatorEmployeeNumber") != null ? payload.get("validatorEmployeeNumber").toString() : null;
+        Long validatorUserId = payload.get("validatorUserId") != null ? Long.parseLong(payload.get("validatorUserId").toString()) : null;
+        return ResponseEntity.ok(bookingService.assignValidator(active.getId(), requestedByUserId, validatorEmployeeNumber, validatorUserId));
+    }
+
+    /** Webhook called by B2C / Mobile App when the assigned Validator marks an inspection validated */
+    @PostMapping("/webhooks/validated")
+    public ResponseEntity<Map<String, Object>> validationCompletedWebhook(@RequestBody Map<String, Object> payload) {
+        Long leadId = payload.get("leadId") != null ? Long.parseLong(payload.get("leadId").toString()) : null;
+        Long bookingId = payload.get("bookingId") != null ? Long.parseLong(payload.get("bookingId").toString()) : null;
+        String remarks = payload.get("validatorRemarks") != null ? payload.get("validatorRemarks").toString() : null;
+
+        Booking target;
+        if (bookingId != null) {
+            target = bookingService.markValidationDone(bookingId, remarks);
+        } else if (leadId != null) {
+            Booking active = getActiveBookingForLead(leadId);
+            target = bookingService.markValidationDone(active.getId(), remarks);
+        } else {
+            return ResponseEntity.badRequest().body(Map.of("error", "leadId or bookingId is required"));
+        }
+
+        return ResponseEntity.ok(Map.of(
+                "status", "SUCCESS",
+                "message", "Validation synced to PropCheck",
+                "bookingId", target.getId(),
+                "bookingStatus", target.getStatus()
+        ));
     }
 
     /** Webhook for External Admin Portal to report inspection completion directly */
@@ -256,10 +312,18 @@ public class BookingController {
         ));
     }
 
-    /** VALIDATOR: Approve a completed inspection report */
+    /** LOCKED on web: Validation happens only in mobile app */
     @PostMapping("/{id}/approve")
-    public ResponseEntity<Booking> approveReport(@PathVariable Long id) {
-        return ResponseEntity.ok(bookingService.approveReport(id));
+    public ResponseEntity<?> approveReport(@PathVariable Long id) {
+        return ResponseEntity.status(403).body(Map.of(
+                "error", "Validation can only be performed by the assigned Validator in the mobile app."
+        ));
+    }
+
+    private boolean isReportUnlocked(Booking b) {
+        if (b == null) return false;
+        String s = b.getStatus();
+        return "VALIDATION_DONE".equals(s) || "REPORT_SENT".equals(s) || "APPROVED".equals(s);
     }
 
     /** Fetch full B2C Property inspection report (snags, photos, scores, spaces) by booking ID */
@@ -270,6 +334,12 @@ public class BookingController {
         Long leadId = null;
         Long bookingId = null;
         if (booking != null) {
+            if (!isReportUnlocked(booking)) {
+                return ResponseEntity.status(403).body(Map.of(
+                        "status", false,
+                        "message", "Inspection report is locked until validated by the assigned Validator in the mobile app."
+                ));
+            }
             bookingId = booking.getId();
             leadId = booking.getLeadId();
             if (leadId != null) {
@@ -279,6 +349,14 @@ public class BookingController {
             lead = leadRepository.findById(id).orElse(null);
             if (lead != null) {
                 leadId = lead.getId();
+                List<Booking> bookings = bookingRepository.findByLeadId(leadId);
+                Booking latest = bookings.isEmpty() ? null : bookings.get(bookings.size() - 1);
+                if (!isReportUnlocked(latest)) {
+                    return ResponseEntity.status(403).body(Map.of(
+                            "status", false,
+                            "message", "Inspection report is locked until validated by the assigned Validator in the mobile app."
+                    ));
+                }
             }
         }
         String phone = lead != null ? lead.getPhone() : null;
@@ -291,10 +369,147 @@ public class BookingController {
     public ResponseEntity<Map<String, Object>> getB2cReportByLead(@PathVariable Long leadId) {
         Lead lead = leadRepository.findById(leadId).orElse(null);
         List<Booking> bookings = bookingRepository.findByLeadId(leadId);
-        Long bookingId = bookings.isEmpty() ? null : bookings.get(bookings.size() - 1).getId();
+        Booking latest = bookings.isEmpty() ? null : bookings.get(bookings.size() - 1);
+        if (!isReportUnlocked(latest)) {
+            return ResponseEntity.status(403).body(Map.of(
+                    "status", false,
+                    "message", "Inspection report is locked until validated by the assigned Validator in the mobile app."
+            ));
+        }
+        Long bookingId = latest.getId();
         String phone = lead != null ? lead.getPhone() : null;
         String email = lead != null ? lead.getEmail() : null;
         return ResponseEntity.ok(adminPortalSyncService.fetchB2cPropertyReport(leadId, bookingId, phone, email));
+    }
+
+    /** Fast batch backfill of bookings from already-synced Zoho leads (skips leads that already have a booking) */
+    @PostMapping("/backfill-from-leads")
+    public ResponseEntity<Map<String, Object>> backfillBookingsFromLeads(
+            @RequestParam(required = false, defaultValue = "false") boolean resetBookings,
+            @RequestParam(required = false, defaultValue = "0") int limit) {
+        if (resetBookings) {
+            bookingRepository.deleteAllInBatch();
+        }
+
+        List<Lead> allLeads = leadRepository.findAll();
+        allLeads.sort((a, b) -> {
+            String ma = a.getZohoModifiedTime() != null ? a.getZohoModifiedTime() : "";
+            String mb = b.getZohoModifiedTime() != null ? b.getZohoModifiedTime() : "";
+            int cmp = mb.compareTo(ma);
+            if (cmp != 0) return cmp;
+            Long ida = a.getId() != null ? a.getId() : 0L;
+            Long idb = b.getId() != null ? b.getId() : 0L;
+            return idb.compareTo(ida);
+        });
+        if (limit > 0 && allLeads.size() > limit) {
+            allLeads = allLeads.subList(0, limit);
+        }
+        java.util.Set<Long> existingLeadIds = bookingRepository.findAll().stream()
+                .map(Booking::getLeadId)
+                .collect(java.util.stream.Collectors.toSet());
+
+        Map<String, Engineer> engineerByName = new java.util.HashMap<>();
+        engineerRepository.findAll().forEach(eng -> {
+            if (eng.getName() != null) {
+                engineerByName.put(eng.getName().trim().toLowerCase(), eng);
+            }
+        });
+
+        List<Booking> toSave = new java.util.ArrayList<>();
+        java.util.Map<Long, Lead> leadById = new java.util.HashMap<>();
+        java.util.Map<Long, Engineer> engByLeadId = new java.util.HashMap<>();
+
+        for (Lead lead : allLeads) {
+            if (lead.getId() == null || existingLeadIds.contains(lead.getId())) continue;
+
+            String zohoDateStr = lead.getInspectionDateAndTime();
+            String reportSent = lead.getReportStatus();
+            String validatorName = lead.getValidatorName();
+            String inspectorName = lead.getInspectionDoneBy();
+
+            boolean isReportSent = reportSent != null && (reportSent.trim().equalsIgnoreCase("Yes") || reportSent.trim().equalsIgnoreCase("true"));
+            boolean isValidated = validatorName != null && !validatorName.trim().isEmpty();
+            boolean hasDate = zohoDateStr != null && !zohoDateStr.trim().isEmpty();
+            boolean hasInspector = inspectorName != null && !inspectorName.trim().isEmpty();
+
+            if (!isReportSent && !isValidated && !hasDate && !hasInspector) {
+                continue;
+            }
+
+            LocalDate bookingDate = LocalDate.now();
+            String slotTime = "10:00";
+            String slot = "MORNING";
+
+            if (hasDate) {
+                try {
+                    String trimmed = zohoDateStr.trim();
+                    if (trimmed.contains("T") && (trimmed.contains("+") || trimmed.endsWith("Z"))) {
+                        java.time.OffsetDateTime odt = java.time.OffsetDateTime.parse(trimmed);
+                        bookingDate = odt.toLocalDate();
+                        int hour = odt.getHour();
+                        slotTime = String.format("%02d:%02d", hour, odt.getMinute());
+                        slot = hour >= 13 ? "EVENING" : "MORNING";
+                    } else if (trimmed.length() >= 16 && (trimmed.contains(" ") || trimmed.contains("T"))) {
+                        java.time.LocalDateTime ldt = java.time.LocalDateTime.parse(trimmed.replace(" ", "T").substring(0, 16));
+                        bookingDate = ldt.toLocalDate();
+                        int hour = ldt.getHour();
+                        slotTime = String.format("%02d:%02d", hour, ldt.getMinute());
+                        slot = hour >= 13 ? "EVENING" : "MORNING";
+                    } else if (trimmed.length() >= 10) {
+                        bookingDate = LocalDate.parse(trimmed.substring(0, 10));
+                    }
+                } catch (Exception ignored) {}
+            }
+
+            Engineer matchedEng = hasInspector ? engineerByName.get(inspectorName.trim().toLowerCase()) : null;
+            String empNo = matchedEng != null ? matchedEng.getEmployeeNumber() : null;
+
+            String status;
+            if (isReportSent) {
+                status = "REPORT_SENT";
+            } else if (isValidated) {
+                status = "VALIDATION_DONE";
+            } else if (hasInspector) {
+                status = "CONFIRMED";
+            } else {
+                status = "PENDING_ENGINEER_ASSIGNMENT";
+            }
+
+            Booking b = new Booking();
+            b.setLeadId(lead.getId());
+            b.setBookingType(lead.getInspectionType() != null && lead.getInspectionType().toLowerCase().contains("re")
+                    ? "REINSPECTION"
+                    : "INSPECTION");
+            b.setCity(lead.getCity() != null && !lead.getCity().trim().isEmpty() ? lead.getCity().trim() : "Hyderabad");
+            b.setDate(bookingDate);
+            b.setSlot(slot);
+            b.setSlotTime(slotTime);
+            b.setEngineerEmployeeNumber(empNo);
+            b.setStatus(status);
+            b.setCreatedByUserId(1L);
+            b.setCreatedAt(java.time.Instant.now());
+            b.setUpdatedAt(java.time.Instant.now());
+            toSave.add(b);
+            leadById.put(lead.getId(), lead);
+            if (matchedEng != null) engByLeadId.put(lead.getId(), matchedEng);
+        }
+
+        List<Booking> saved = bookingRepository.saveAll(toSave);
+        for (Booking b : saved) {
+            if ("PENDING_ENGINEER_ASSIGNMENT".equals(b.getStatus()) || "CONFIRMED".equals(b.getStatus())) {
+                Lead l = leadById.get(b.getLeadId());
+                adminPortalSyncService.notifyBookingCreated(l, b);
+                Engineer eng = engByLeadId.get(b.getLeadId());
+                if (eng != null) {
+                    adminPortalSyncService.notifyEngineerAssigned(l, b, eng);
+                }
+            }
+        }
+
+        return ResponseEntity.ok(Map.of(
+                "totalLeadsChecked", allLeads.size(),
+                "bookingsCreated", saved.size()
+        ));
     }
 
     /** VALIDATOR: Reject a completed inspection report with remarks */

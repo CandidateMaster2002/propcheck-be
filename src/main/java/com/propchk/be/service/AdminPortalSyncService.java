@@ -34,7 +34,7 @@ public class AdminPortalSyncService {
     @Value("${admin.portal.webhook.url:}")
     private String adminPortalWebhookUrl;
 
-    @Value("${b2c.portal.url:https://propcheck-b2c-admin.vercel.app}")
+    @Value("${b2c.portal.url:https://propcheck-b2c-admin-fnfn.vercel.app}")
     private String b2cPortalUrl;
 
     @Value("${b2c.portal.sync.secret:propcheck_internal_sync_2026}")
@@ -43,6 +43,7 @@ public class AdminPortalSyncService {
     public AdminPortalSyncService(ObjectMapper objectMapper) {
         this.objectMapper = objectMapper;
         this.httpClient = HttpClient.newBuilder()
+                .version(HttpClient.Version.HTTP_1_1)
                 .connectTimeout(Duration.ofSeconds(5))
                 .build();
     }
@@ -88,10 +89,33 @@ public class AdminPortalSyncService {
             payload.put("engineerName", engineer != null ? engineer.getName() : null);
             payload.put("engineerEmail", engineer != null ? engineer.getEmail() : null);
             payload.put("engineerNumber", engineer != null ? engineer.getEmployeeNumber() : null);
+            payload.put("engineerCity", engineer != null ? engineer.getMappedCity() : null);
 
             sendWebhook(payload);
         } catch (Exception e) {
             log.warn("Failed to notify Admin Portal of ENGINEER_ASSIGNED: {}", e.getMessage());
+        }
+    }
+
+    /**
+     * Notify Admin Portal (B2C) that a validator (City Head or another Engineer) has been allotted.
+     */
+    public void notifyValidatorAssigned(Lead lead, Booking booking, String validatorName, String validatorEmail, String validatorNumber, String validatorCity) {
+        try {
+            Map<String, Object> payload = new HashMap<>();
+            payload.put("event", "VALIDATOR_ASSIGNED");
+            payload.put("leadId", lead != null ? lead.getId() : null);
+            payload.put("bookingId", booking != null ? booking.getId() : null);
+            payload.put("phone", lead != null ? lead.getPhone() : null);
+            payload.put("email", lead != null ? lead.getEmail() : null);
+            payload.put("validatorName", validatorName);
+            payload.put("validatorEmail", validatorEmail);
+            payload.put("validatorNumber", validatorNumber);
+            payload.put("validatorCity", validatorCity);
+
+            sendWebhook(payload);
+        } catch (Exception e) {
+            log.warn("Failed to notify Admin Portal of VALIDATOR_ASSIGNED: {}", e.getMessage());
         }
     }
 
@@ -183,8 +207,9 @@ public class AdminPortalSyncService {
         CompletableFuture.runAsync(() -> {
             try {
                 String json = objectMapper.writeValueAsString(payload);
+                String targetUrl = adminPortalWebhookUrl.trim().replace("http://localhost:", "http://127.0.0.1:");
                 HttpRequest request = HttpRequest.newBuilder()
-                        .uri(URI.create(adminPortalWebhookUrl.trim()))
+                        .uri(URI.create(targetUrl))
                         .timeout(Duration.ofSeconds(10))
                         .header("Content-Type", "application/json")
                         .POST(HttpRequest.BodyPublishers.ofString(json))
@@ -210,7 +235,7 @@ public class AdminPortalSyncService {
     public Map<String, Object> fetchB2cPropertyReport(Long leadId, Long bookingId, String phone, String email) {
         String baseUrl = (b2cPortalUrl != null && !b2cPortalUrl.trim().isEmpty())
                 ? b2cPortalUrl.trim().replaceAll("/+$", "")
-                : "https://propcheck-b2c-admin.vercel.app";
+                : "https://propcheck-b2c-admin-fnfn.vercel.app";
 
         StringBuilder qs = new StringBuilder();
         appendParam(qs, "leadId", leadId != null ? leadId.toString() : null);
