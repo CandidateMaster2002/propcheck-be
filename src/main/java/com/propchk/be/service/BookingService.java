@@ -82,8 +82,7 @@ public class BookingService {
      */
     public int getAvailableCapacity(String city, LocalDate date, String slot, String bookingType) {
         // 1. All active QC engineers in the city
-        List<Engineer> engineers = engineerRepository
-                .findByMappedCityAndEmploymentStatusAndExitStatus(city, 0, 0);
+        List<Engineer> engineers = engineerRepository.findActiveByCity(city);
 
         // 2. Remove engineers on approved leave that day
         long available = engineers.stream()
@@ -126,7 +125,7 @@ public class BookingService {
         }
 
         // --- OPTIMIZED BULK FETCH ---
-        List<Engineer> engineers = engineerRepository.findByMappedCityAndEmploymentStatusAndExitStatus(city, 0, 0);
+        List<Engineer> engineers = engineerRepository.findActiveByCity(city);
         List<String> empNums = engineers.stream().map(Engineer::getEmployeeNumber).collect(java.util.stream.Collectors.toList());
         
         List<com.propchk.be.entity.EngineerLeave> leaves = empNums.isEmpty() ? java.util.Collections.emptyList() : 
@@ -762,8 +761,8 @@ public class BookingService {
 
         // 2. Active Engineers (excluding the one who did the inspection)
         List<Engineer> engineers = (city != null && !city.isBlank())
-                ? engineerRepository.findByMappedCityAndEmploymentStatusAndExitStatus(city.trim(), 0, 0)
-                : engineerRepository.findByEmploymentStatusAndExitStatus(0, 0);
+                ? engineerRepository.findActiveByCity(city.trim())
+                : engineerRepository.findAllActive();
         for (Engineer e : engineers) {
             if (excludeEmployeeNumber != null && !excludeEmployeeNumber.isBlank()
                     && excludeEmployeeNumber.equalsIgnoreCase(e.getEmployeeNumber())) {
@@ -835,7 +834,7 @@ public class BookingService {
             }
             Engineer eng = engineerRepository.findByEmployeeNumber(validatorEmployeeNumber.trim())
                     .orElseThrow(() -> new ResponseStatusException(HttpStatus.BAD_REQUEST, "Engineer not found: " + validatorEmployeeNumber));
-            if (eng.getEmploymentStatus() != 0 || eng.getExitStatus() != 0) {
+            if (eng.getEmploymentStatus() != 0 || (eng.getExitStatus() != 0 && eng.getExitStatus() != 1)) {
                 throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Only active Engineers can become Validator.");
             }
             vName = eng.getName();

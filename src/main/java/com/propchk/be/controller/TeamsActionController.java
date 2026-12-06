@@ -153,7 +153,7 @@ public class TeamsActionController {
                     return b;
                 });
 
-        List<Engineer> engineers = engineerRepository.findByMappedCityAndEmploymentStatusAndExitStatus(booking.getCity(), 0, 0);
+        List<Engineer> engineers = engineerRepository.findActiveByCity(booking.getCity());
         if (engineers.isEmpty()) {
             Engineer mockEng1 = new Engineer();
             mockEng1.setName("Arun Kumar");

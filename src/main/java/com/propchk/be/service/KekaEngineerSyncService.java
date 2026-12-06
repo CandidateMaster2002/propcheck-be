@@ -82,7 +82,7 @@ public class KekaEngineerSyncService {
             String employeeNumber = str(emp, "employeeNumber");
             if (employeeNumber == null || employeeNumber.isBlank()) continue;
 
-            if (empStatus != 0 || exitStatus != 0 || !ENGINEER_JOB_TITLES.contains(jobTitle)) {
+            if (empStatus != 0 || (exitStatus != 0 && exitStatus != 1) || !ENGINEER_JOB_TITLES.contains(jobTitle)) {
                 // If an existing engineer exited or changed role, update status in DB so they are marked inactive
                 engineerRepository.findByEmployeeNumber(employeeNumber).ifPresent(existing -> {
                     existing.setEmploymentStatus(empStatus);

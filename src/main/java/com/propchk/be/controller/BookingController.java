@@ -613,8 +613,7 @@ public class BookingController {
         }
         
         // Get all active engineers in city
-        List<Engineer> all = engineerRepository
-                .findByMappedCityAndEmploymentStatusAndExitStatus(city, 0, 0);
+        List<Engineer> all = engineerRepository.findActiveByCity(city);
         // Filter out those on leave or already booked in this slot
         List<Engineer> available = all.stream()
                 .filter(e -> {

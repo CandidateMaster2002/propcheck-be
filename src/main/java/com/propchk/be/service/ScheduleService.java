@@ -123,8 +123,8 @@ public class ScheduleService {
     }
 
     public List<EngineerSchedule> getEngineerMatrix(LocalDate startDate, LocalDate endDate, String city, String employeeNumber) {
-        // 1. Fetch active engineers
-        List<Engineer> engineers = engineerRepository.findByEmploymentStatusAndExitStatus(0, 0);
+        // 1. Fetch active engineers (includes notice period exitStatus = 1)
+        List<Engineer> engineers = engineerRepository.findAllActive();
 
         // Apply filters
         if (city != null && !city.isBlank()) {

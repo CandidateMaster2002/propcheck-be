@@ -63,7 +63,7 @@ public class AdminAnalyticsController {
         summary.put("bookingsByType", bookingsByType);
 
         // Engineers
-        long totalEngineers = engineerRepository.findByEmploymentStatusAndExitStatus(0, 0).size();
+        long totalEngineers = engineerRepository.findAllActive().size();
         summary.put("totalActiveEngineers", totalEngineers);
 
         // Users by role
@@ -94,7 +94,7 @@ public class AdminAnalyticsController {
 
         // Engineers per city
         Map<String, Long> engineersByCity = engineerRepository
-                .findByEmploymentStatusAndExitStatus(0, 0)
+                .findAllActive()
                 .stream()
                 .collect(Collectors.groupingBy(Engineer::getMappedCity, Collectors.counting()));
 
@@ -207,8 +207,8 @@ public class AdminAnalyticsController {
     public ResponseEntity<List<Map<String, Object>>> getEngineerUtilisation(
             @RequestParam(required = false) String city) {
         List<Engineer> engineers = city != null
-                ? engineerRepository.findByMappedCityAndEmploymentStatusAndExitStatus(city, 0, 0)
-                : engineerRepository.findByEmploymentStatusAndExitStatus(0, 0);
+                ? engineerRepository.findActiveByCity(city)
+                : engineerRepository.findAllActive();
 
         LocalDate today = LocalDate.now();
 
