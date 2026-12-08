@@ -44,7 +44,8 @@ public class KekaLeaveSyncService {
      * Clears existing future leaves before re-syncing to stay fresh.
      */
     @SuppressWarnings("unchecked")
-    public int syncLeaves() {
+    @org.springframework.transaction.annotation.Transactional
+    public synchronized int syncLeaves() {
         String token = kekaTokenService.getAccessToken();
         HttpHeaders headers = new HttpHeaders();
         headers.set("Authorization", "Bearer " + token);

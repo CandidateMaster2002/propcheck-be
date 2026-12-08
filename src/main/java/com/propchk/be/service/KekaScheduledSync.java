@@ -23,6 +23,22 @@ public class KekaScheduledSync {
     }
 
     /**
+     * Runs every 5 minutes (300,000 ms after previous completion) to keep leaves & booking conflicts fresh.
+     */
+    @Scheduled(fixedDelay = 300000, initialDelay = 60000)
+    public void runFrequentLeaveSync() {
+        try {
+            int leaves = leaveSyncService.syncLeaves();
+            int conflicts = conflictDetectionService.detectAndMarkConflicts();
+            if (conflicts > 0) {
+                logger.info("5-min Keka leave sync complete — leaves: {}, new conflicts: {}", leaves, conflicts);
+            }
+        } catch (Exception e) {
+            logger.warn("5-min Keka leave sync failed: {}", e.getMessage());
+        }
+    }
+
+    /**
      * Runs every night at midnight IST.
      * 1. Syncs engineers from Keka
      * 2. Syncs leaves for next 90 days
