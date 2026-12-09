@@ -113,6 +113,9 @@ public class LeadController {
                 l.setCurrentAssignedEngineer(b.getEngineerEmployeeNumber());
                 l.setCurrentBookingId(b.getId());
                 l.setCurrentBookingType(b.getBookingType());
+                if (b.getValidatorName() != null && !b.getValidatorName().isBlank()) {
+                    l.setValidatorName(b.getValidatorName());
+                }
                 if (b.getEngineerEmployeeNumber() != null) {
                     String engName = engineerNameByEmpNo.get(b.getEngineerEmployeeNumber());
                     if (engName != null) {

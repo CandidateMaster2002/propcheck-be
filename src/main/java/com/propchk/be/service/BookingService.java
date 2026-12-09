@@ -461,8 +461,10 @@ public class BookingService {
         Booking booking = bookingRepository.findById(bookingId)
                 .orElseThrow(() -> new RuntimeException("Booking not found: " + bookingId));
         
-        if (!"INSPECTION_DONE".equals(booking.getStatus()) && !"COMPLETED".equals(booking.getStatus())) {
-            throw new RuntimeException("Booking must be in INSPECTION_DONE status before validating.");
+        if (!"INSPECTION_DONE".equals(booking.getStatus())
+                && !"VALIDATOR_ALLOTTED".equals(booking.getStatus())
+                && !"COMPLETED".equals(booking.getStatus())) {
+            throw new RuntimeException("Booking must be in INSPECTION_DONE or VALIDATOR_ALLOTTED status before validating.");
         }
 
         booking.setStatus("VALIDATION_DONE");
@@ -850,6 +852,9 @@ public class BookingService {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Select a City Lead or Engineer as Validator.");
         }
 
+        if ("INSPECTION_DONE".equals(booking.getStatus()) || "COMPLETED".equals(booking.getStatus())) {
+            booking.setStatus("VALIDATOR_ALLOTTED");
+        }
         booking.setUpdatedAt(Instant.now());
         Booking saved = bookingRepository.save(booking);
 
