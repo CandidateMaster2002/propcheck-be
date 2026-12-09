@@ -264,6 +264,36 @@ public class AdminPortalSyncService {
         }
     }
 
+    /**
+     * Fetch all mobile-app users (inspectors/validators) and their login credentials from B2C.
+     */
+    @SuppressWarnings("unchecked")
+    public Map<String, Object> fetchMobileCredentials() {
+        String baseUrl = (b2cPortalUrl != null && !b2cPortalUrl.trim().isEmpty())
+                ? b2cPortalUrl.trim().replaceAll("/+$", "")
+                : "https://propcheck-b2c-admin-fnfn.vercel.app";
+
+        String url = baseUrl + "/api/propcheck/mobile-credentials";
+        try {
+            HttpRequest request = HttpRequest.newBuilder()
+                    .uri(URI.create(url))
+                    .timeout(Duration.ofSeconds(15))
+                    .header("x-propcheck-secret", b2cSyncSecret)
+                    .GET()
+                    .build();
+
+            HttpResponse<String> response = httpClient.send(request, HttpResponse.BodyHandlers.ofString());
+            if (response.statusCode() >= 200 && response.statusCode() < 300) {
+                return objectMapper.readValue(response.body(), Map.class);
+            }
+            log.warn("B2C mobile credentials fetch returned HTTP {}: {}", response.statusCode(), response.body());
+            return Map.of("status", false, "message", "Failed to load mobile credentials (HTTP " + response.statusCode() + ")");
+        } catch (Exception e) {
+            log.warn("Failed to fetch mobile credentials from {}: {}", url, e.getMessage());
+            return Map.of("status", false, "message", "Unable to reach B2C portal: " + e.getMessage());
+        }
+    }
+
     private void appendParam(StringBuilder qs, String key, String value) {
         if (value == null || value.trim().isEmpty()) return;
         if (qs.length() > 0) qs.append('&');

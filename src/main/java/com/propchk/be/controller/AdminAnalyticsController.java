@@ -21,15 +21,24 @@ public class AdminAnalyticsController {
     private final LeadRepository leadRepository;
     private final EngineerRepository engineerRepository;
     private final UserRepository userRepository;
+    private final com.propchk.be.service.AdminPortalSyncService adminPortalSyncService;
 
     public AdminAnalyticsController(BookingRepository bookingRepository,
                                     LeadRepository leadRepository,
                                     EngineerRepository engineerRepository,
-                                    UserRepository userRepository) {
+                                    UserRepository userRepository,
+                                    com.propchk.be.service.AdminPortalSyncService adminPortalSyncService) {
         this.bookingRepository = bookingRepository;
         this.leadRepository = leadRepository;
         this.engineerRepository = engineerRepository;
         this.userRepository = userRepository;
+        this.adminPortalSyncService = adminPortalSyncService;
+    }
+
+    /** Mobile app login credentials for Admin UI */
+    @GetMapping("/mobile-credentials")
+    public ResponseEntity<Map<String, Object>> getMobileCredentials() {
+        return ResponseEntity.ok(adminPortalSyncService.fetchMobileCredentials());
     }
 
     /**
