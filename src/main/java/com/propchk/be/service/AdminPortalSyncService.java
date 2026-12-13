@@ -294,6 +294,36 @@ public class AdminPortalSyncService {
         }
     }
 
+    /**
+     * Fetch official PropChk HTML inspection report from B2C NextJS portal for a B2C propertyId.
+     */
+    @SuppressWarnings("unchecked")
+    public Map<String, Object> fetchOfficialReportHtml(String b2cPropertyId) {
+        String baseUrl = (b2cPortalUrl != null && !b2cPortalUrl.trim().isEmpty())
+                ? b2cPortalUrl.trim().replaceAll("/+$", "")
+                : "https://propcheck-b2c-admin-fnfn.vercel.app";
+
+        String url = baseUrl + "/api/properties/generate-report/" + URLEncoder.encode(b2cPropertyId, StandardCharsets.UTF_8);
+        try {
+            HttpRequest request = HttpRequest.newBuilder()
+                    .uri(URI.create(url))
+                    .timeout(Duration.ofSeconds(20))
+                    .header("x-propcheck-secret", b2cSyncSecret)
+                    .GET()
+                    .build();
+
+            HttpResponse<String> response = httpClient.send(request, HttpResponse.BodyHandlers.ofString());
+            if (response.statusCode() >= 200 && response.statusCode() < 300) {
+                return objectMapper.readValue(response.body(), Map.class);
+            }
+            log.warn("B2C official report fetch returned HTTP {}: {}", response.statusCode(), response.body());
+            return Map.of("status", false, "message", "Official report unavailable (HTTP " + response.statusCode() + ")");
+        } catch (Exception e) {
+            log.warn("Failed to fetch official report from {}: {}", url, e.getMessage());
+            return Map.of("status", false, "message", "Unable to reach B2C portal: " + e.getMessage());
+        }
+    }
+
     private void appendParam(StringBuilder qs, String key, String value) {
         if (value == null || value.trim().isEmpty()) return;
         if (qs.length() > 0) qs.append('&');

@@ -382,6 +382,48 @@ public class BookingController {
         return ResponseEntity.ok(adminPortalSyncService.fetchB2cPropertyReport(leadId, bookingId, phone, email));
     }
 
+    /** Fetch official PropChk-branded HTML report (for PDF/Print) by booking ID or lead ID */
+    @GetMapping("/{id}/official-report")
+    public ResponseEntity<Map<String, Object>> getOfficialReportByBooking(@PathVariable Long id) {
+        Booking booking = bookingRepository.findById(id).orElse(null);
+        Lead lead = null;
+        Long leadId = null;
+        Long bookingId = null;
+        if (booking != null) {
+            if (!isReportUnlocked(booking)) {
+                return ResponseEntity.status(403).body(Map.of(
+                        "status", false,
+                        "message", "Inspection report is locked until validated by the assigned Validator in the mobile app."
+                ));
+            }
+            bookingId = booking.getId();
+            leadId = booking.getLeadId();
+            if (leadId != null) lead = leadRepository.findById(leadId).orElse(null);
+        } else {
+            lead = leadRepository.findById(id).orElse(null);
+            if (lead != null) {
+                leadId = lead.getId();
+                List<Booking> bookings = bookingRepository.findByLeadId(leadId);
+                Booking latest = bookings.isEmpty() ? null : bookings.get(bookings.size() - 1);
+                if (!isReportUnlocked(latest)) {
+                    return ResponseEntity.status(403).body(Map.of(
+                            "status", false,
+                            "message", "Inspection report is locked until validated by the assigned Validator in the mobile app."
+                    ));
+                }
+                bookingId = latest != null ? latest.getId() : null;
+            }
+        }
+        String phone = lead != null ? lead.getPhone() : null;
+        String email = lead != null ? lead.getEmail() : null;
+        Map<String, Object> propResp = adminPortalSyncService.fetchB2cPropertyReport(leadId, bookingId, phone, email);
+        Object dataObj = propResp.get("data");
+        if (!(dataObj instanceof Map<?, ?> dataMap) || dataMap.get("_id") == null) {
+            return ResponseEntity.status(404).body(Map.of("status", false, "message", "B2C property not found for this booking."));
+        }
+        return ResponseEntity.ok(adminPortalSyncService.fetchOfficialReportHtml(dataMap.get("_id").toString()));
+    }
+
     /** Fast batch backfill of bookings from already-synced Zoho leads (skips leads that already have a booking) */
     @PostMapping("/backfill-from-leads")
     public ResponseEntity<Map<String, Object>> backfillBookingsFromLeads(
