@@ -433,7 +433,13 @@ public class BookingService {
     public Booking markInspectionDone(Long bookingId, String reportUrl, Integer insScore) {
         Booking booking = bookingRepository.findById(bookingId)
                 .orElseThrow(() -> new RuntimeException("Booking not found: " + bookingId));
-        booking.setStatus("INSPECTION_DONE");
+        String currentStatus = booking.getStatus();
+        boolean alreadyValidatedOrSent = "VALIDATION_DONE".equals(currentStatus)
+                || "APPROVED".equals(currentStatus)
+                || "REPORT_SENT".equals(currentStatus);
+        if (!alreadyValidatedOrSent) {
+            booking.setStatus("INSPECTION_DONE");
+        }
         if (reportUrl != null && !reportUrl.trim().isEmpty()) {
             booking.setReportUrl(reportUrl.trim());
         }
@@ -443,10 +449,12 @@ public class BookingService {
         booking.setUpdatedAt(Instant.now());
         Booking saved = bookingRepository.save(booking);
 
-        leadRepository.findById(booking.getLeadId()).ifPresent(lead -> {
-            lead.setReportStatus("Inspection Done");
-            leadRepository.save(lead);
-        });
+        if (!alreadyValidatedOrSent) {
+            leadRepository.findById(booking.getLeadId()).ifPresent(lead -> {
+                lead.setReportStatus("Inspection Done");
+                leadRepository.save(lead);
+            });
+        }
         return saved;
     }
 
