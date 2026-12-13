@@ -539,9 +539,8 @@ public class BookingService {
         Booking booking = bookingRepository.findById(bookingId)
                 .orElseThrow(() -> new RuntimeException("Booking not found: " + bookingId));
         
-        if (!"VALIDATION_DONE".equals(booking.getStatus()) && !"APPROVED".equals(booking.getStatus())
-                && !"INSPECTION_DONE".equals(booking.getStatus()) && !"COMPLETED".equals(booking.getStatus())) {
-            throw new RuntimeException("Booking must be validated before sending the report.");
+        if (!"VALIDATION_DONE".equals(booking.getStatus()) && !"APPROVED".equals(booking.getStatus())) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Booking must be validated in the mobile app before sending the report.");
         }
 
         Lead lead = leadRepository.findById(booking.getLeadId()).orElse(null);
