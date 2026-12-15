@@ -24,6 +24,7 @@ public class BookingController {
     private final EngineerRepository engineerRepository;
     private final com.propchk.be.service.TeamsNotificationService teamsNotificationService;
     private final com.propchk.be.repository.LeadRepository leadRepository;
+    private final com.propchk.be.repository.UserRepository userRepository;
     private final com.propchk.be.service.AdminPortalSyncService adminPortalSyncService;
 
     public BookingController(BookingService bookingService,
@@ -31,12 +32,14 @@ public class BookingController {
                              EngineerRepository engineerRepository,
                              com.propchk.be.service.TeamsNotificationService teamsNotificationService,
                              com.propchk.be.repository.LeadRepository leadRepository,
+                             com.propchk.be.repository.UserRepository userRepository,
                              com.propchk.be.service.AdminPortalSyncService adminPortalSyncService) {
         this.bookingService = bookingService;
         this.bookingRepository = bookingRepository;
         this.engineerRepository = engineerRepository;
         this.teamsNotificationService = teamsNotificationService;
         this.leadRepository = leadRepository;
+        this.userRepository = userRepository;
         this.adminPortalSyncService = adminPortalSyncService;
     }
 
@@ -637,7 +640,37 @@ public class BookingController {
     /** Customer's own bookings */
     @GetMapping("/my")
     public ResponseEntity<List<Booking>> getMyBookings(@RequestParam Long userId) {
-        return ResponseEntity.ok(bookingRepository.findByCreatedByUserIdOrderByDateDesc(userId));
+        java.util.LinkedHashMap<Long, Booking> byId = new java.util.LinkedHashMap<>();
+        bookingRepository.findByCreatedByUserIdOrderByDateDesc(userId)
+                .forEach(b -> byId.put(b.getId(), b));
+
+        userRepository.findById(userId).ifPresent(user -> {
+            if (user.getEmail() != null && !user.getEmail().trim().isEmpty()) {
+                leadRepository.findByEmail(user.getEmail().trim()).ifPresent(lead -> {
+                    bookingRepository.findByLeadId(lead.getId())
+                            .forEach(b -> byId.putIfAbsent(b.getId(), b));
+                });
+            }
+        });
+
+        List<Booking> result = new java.util.ArrayList<>(byId.values());
+        result.sort((a, b) -> {
+            if (a.getDate() == null && b.getDate() == null) return 0;
+            if (a.getDate() == null) return 1;
+            if (b.getDate() == null) return -1;
+            return b.getDate().compareTo(a.getDate());
+        });
+
+        java.util.Map<String, String> engNames = new java.util.HashMap<>();
+        for (Booking b : result) {
+            String empNo = b.getEngineerEmployeeNumber();
+            if (empNo != null && !empNo.isEmpty()) {
+                String engName = engNames.computeIfAbsent(empNo,
+                        k -> engineerRepository.findByEmployeeNumber(k).map(Engineer::getName).orElse(null));
+                b.setEngineerName(engName);
+            }
+        }
+        return ResponseEntity.ok(result);
     }
 
     /** Safely parse dates, or return bad request */

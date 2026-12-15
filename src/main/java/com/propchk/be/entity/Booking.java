@@ -103,4 +103,7 @@ public class Booking {
 
     private Instant createdAt;
     private Instant updatedAt;
+
+    @Transient
+    private String engineerName;
 }
