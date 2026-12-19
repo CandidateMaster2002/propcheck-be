@@ -687,8 +687,11 @@ public class BookingController {
             return ResponseEntity.badRequest().build();
         }
         
-        // Get all active engineers in city
+        // Get all active engineers in city; fall back to all active engineers for outstation/unmapped cities (e.g. "Others")
         List<Engineer> all = engineerRepository.findActiveByCity(city);
+        if (all.isEmpty()) {
+            all = engineerRepository.findAllActive();
+        }
         // Filter out those on leave or already booked in this slot
         List<Engineer> available = all.stream()
                 .filter(e -> {
@@ -708,11 +711,27 @@ public class BookingController {
         return ResponseEntity.ok(available);
     }
 
+    private String resolveBookingCity(Booking booking) {
+        if (booking == null) return null;
+        if (booking.getLeadId() != null) {
+            Lead lead = leadRepository.findById(booking.getLeadId()).orElse(null);
+            if (lead != null && lead.getCity() != null && !lead.getCity().isBlank()
+                    && !"Others".equalsIgnoreCase(lead.getCity())
+                    && !"Other".equalsIgnoreCase(lead.getCity())) {
+                if (booking.getCity() == null || !lead.getCity().equalsIgnoreCase(booking.getCity())) {
+                    booking.setCity(lead.getCity());
+                    bookingRepository.save(booking);
+                }
+            }
+        }
+        return booking.getCity();
+    }
+
     /** Easier endpoint for FE: just pass the booking ID! */
     @GetMapping("/{bookingId}/available-engineers")
     public ResponseEntity<List<Engineer>> getAvailableEngineersByBooking(@PathVariable Long bookingId) {
-        return bookingRepository.findById(bookingId).map(booking -> 
-            getAvailableEngineers(booking.getCity(), booking.getDate().toString(), booking.getSlot())
+        return bookingRepository.findById(bookingId).map(booking ->
+            getAvailableEngineers(resolveBookingCity(booking), booking.getDate().toString(), booking.getSlot())
         ).orElse(ResponseEntity.notFound().build());
     }
 
@@ -725,7 +744,7 @@ public class BookingController {
             return ResponseEntity.notFound().build();
         }
         Booking booking = activeBookings.get(0);
-        return getAvailableEngineers(booking.getCity(), booking.getDate().toString(), booking.getSlot());
+        return getAvailableEngineers(resolveBookingCity(booking), booking.getDate().toString(), booking.getSlot());
     }
 
     /**
