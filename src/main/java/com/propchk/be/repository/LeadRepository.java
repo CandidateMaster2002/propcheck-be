@@ -33,6 +33,7 @@ public interface LeadRepository extends JpaRepository<Lead, Long> {
        "  (:bFilter = 'PENDING_ENGINEER' AND EXISTS (SELECT b FROM Booking b WHERE b.leadId = l.id AND b.status IN ('PENDING_ENGINEER_ASSIGNMENT', 'PENDING_APPROVAL'))) OR " +
        "  (:bFilter = 'ENGINEER_ALLOTTED' AND EXISTS (SELECT b FROM Booking b WHERE b.leadId = l.id AND b.status IN ('CONFIRMED', 'CONFLICT'))) OR " +
        "  (:bFilter = 'INSPECTION_DONE' AND EXISTS (SELECT b FROM Booking b WHERE b.leadId = l.id AND b.status IN ('INSPECTION_DONE', 'COMPLETED'))) OR " +
+       "  (:bFilter = 'VALIDATOR_ALLOTTED' AND EXISTS (SELECT b FROM Booking b WHERE b.leadId = l.id AND b.status = 'VALIDATOR_ALLOTTED')) OR " +
        "  (:bFilter = 'VALIDATION_DONE' AND EXISTS (SELECT b FROM Booking b WHERE b.leadId = l.id AND b.status IN ('VALIDATION_DONE', 'APPROVED'))) OR " +
        "  (:bFilter = 'REPORT_SENT' AND EXISTS (SELECT b FROM Booking b WHERE b.leadId = l.id AND b.status = 'REPORT_SENT')) OR " +
        "  (:bFilter = 'RECHECK' AND EXISTS (SELECT b FROM Booking b WHERE b.leadId = l.id AND b.bookingType = 'REINSPECTION')) OR " +

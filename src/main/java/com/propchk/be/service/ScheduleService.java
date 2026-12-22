@@ -146,10 +146,10 @@ public class ScheduleService {
         // 3. Fetch confirmed/conflict bookings
         List<Booking> bookings = bookingRepository.findBookingsForEngineersInRange(empNums, startDate, endDate);
 
-        // Fetch lead names for bookings
+        // Fetch leads for bookings
         List<Long> leadIds = bookings.stream().map(Booking::getLeadId).distinct().collect(Collectors.toList());
-        Map<Long, String> leadNameMap = leadRepository.findAllById(leadIds).stream()
-                .collect(Collectors.toMap(Lead::getId, l -> l.getCustomerName() != null ? l.getCustomerName() : "Unknown"));
+        Map<Long, Lead> leadObjMap = leadRepository.findAllById(leadIds).stream()
+                .collect(Collectors.toMap(Lead::getId, l -> l));
 
         // Build mapping: empNum -> date -> slot -> Booking
         Map<String, Map<LocalDate, Map<String, Booking>>> bookingMap = new HashMap<>();
@@ -195,8 +195,10 @@ public class ScheduleService {
                         Booking booking = engBookings.getOrDefault(currentDate, Collections.emptyMap()).get(slot);
                         if (booking != null) {
                             String status = booking.getStatus(); // CONFIRMED or CONFLICT
-                            String customerName = leadNameMap.getOrDefault(booking.getLeadId(), "Unknown Customer");
-                            slotMap.put(slot, new SlotStatus(status, customerName, booking.getId()));
+                            Lead l = leadObjMap.get(booking.getLeadId());
+                            String customerName = (l != null && l.getCustomerName() != null) ? l.getCustomerName() : "Unknown Customer";
+                            String zohoId = l != null ? l.getZohoLeadId() : null;
+                            slotMap.put(slot, new SlotStatus(status, customerName, booking.getId(), booking.getLeadId(), zohoId));
                         } else {
                             slotMap.put(slot, new SlotStatus("AVAILABLE", null, null));
                         }

@@ -111,6 +111,13 @@ public class ZohoLeadMapper {
         lead.setValidatorName(extractNameFromMap(record.get("Report_Validated_By")));
         lead.setDigitalTwinTagging(stringOrNull(record, "Digital_Twin"));
         lead.setReportStatus(stringOrNull(record, "Inspection_Report_Sent"));
+        lead.setReportUrl(firstNonBlank(record, "Inspection_Report_URL", "Report_URL"));
+        lead.setDealClosureDate(stringOrNull(record, "Deal_Closure_Date"));
+        lead.setReportSentDate(stringOrNull(record, "Report_Sent_Date"));
+        lead.setReInspectionDateAndTime(stringOrNull(record, "Re_Inspection_Date_Time"));
+        lead.setReInspectionReportSent(stringOrNull(record, "Re_Inspection_Report_Sent"));
+        lead.setReInspectionReportSentDate(stringOrNull(record, "Re_Inspection_Report_Sent_Date"));
+        lead.setReInspectionReportUrl(stringOrNull(record, "Re_Inspection_Report_URL"));
         lead.setEmailApproval(stringOrNull(record, "Inspection_Email_Status"));
         lead.setZohoModifiedTime(stringOrNull(record, "Modified_Time"));
 
@@ -252,6 +259,11 @@ public class ZohoLeadMapper {
         b.setSlotTime(slotTime);
         b.setEngineerEmployeeNumber(empNo);
         b.setStatus(status);
+        if ("REINSPECTION".equals(b.getBookingType()) && lead.getReInspectionReportUrl() != null) {
+            b.setReportUrl(lead.getReInspectionReportUrl());
+        } else if (lead.getReportUrl() != null) {
+            b.setReportUrl(lead.getReportUrl());
+        }
         b.setCreatedByUserId(1L);
         b.setCreatedAt(Instant.now());
         b.setUpdatedAt(Instant.now());

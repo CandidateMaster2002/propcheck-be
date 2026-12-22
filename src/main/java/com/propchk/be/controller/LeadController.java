@@ -84,10 +84,17 @@ public class LeadController {
         java.util.List<com.propchk.be.entity.Booking> activeBookings = bookingRepository.findActiveBookingsByLeadIds(leadIds);
 
         java.util.Map<Long, com.propchk.be.entity.Booking> bookingMap = new java.util.HashMap<>();
+        java.util.Map<Long, Long> inspectionBookingIdMap = new java.util.HashMap<>();
+        java.util.Map<Long, Long> reInspectionBookingIdMap = new java.util.HashMap<>();
         for (com.propchk.be.entity.Booking b : activeBookings) {
             com.propchk.be.entity.Booking existing = bookingMap.get(b.getLeadId());
             if (existing == null || (b.getId() != null && existing.getId() != null && b.getId() > existing.getId())) {
                 bookingMap.put(b.getLeadId(), b);
+            }
+            if ("REINSPECTION".equalsIgnoreCase(b.getBookingType())) {
+                reInspectionBookingIdMap.putIfAbsent(b.getLeadId(), b.getId());
+            } else {
+                inspectionBookingIdMap.putIfAbsent(b.getLeadId(), b.getId());
             }
         }
 
@@ -107,6 +114,8 @@ public class LeadController {
         });
 
         for (Lead l : leads) {
+            l.setInspectionBookingId(inspectionBookingIdMap.get(l.getId()));
+            l.setReInspectionBookingId(reInspectionBookingIdMap.get(l.getId()));
             com.propchk.be.entity.Booking b = bookingMap.get(l.getId());
             if (b != null) {
                 l.setCurrentBookingStatus(b.getStatus());

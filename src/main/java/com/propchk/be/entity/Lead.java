@@ -48,6 +48,13 @@ public class Lead {
     private String reportStatus;
     private String emailApproval;
     private String leadOwner;
+    private String dealClosureDate;
+    private String reportSentDate;
+    private String reInspectionDateAndTime;
+    private String reInspectionReportSent;
+    private String reInspectionReportSentDate;
+    @Column(length = 2000)
+    private String reInspectionReportUrl;
     // Frontend helpers
     @jakarta.persistence.Transient
     private String currentBookingStatus;
@@ -60,6 +67,12 @@ public class Lead {
 
     @jakarta.persistence.Transient
     private String currentBookingType;
+
+    @jakarta.persistence.Transient
+    private Long inspectionBookingId;
+
+    @jakarta.persistence.Transient
+    private Long reInspectionBookingId;
 
     // Payment fields (sourced from Zoho CRM financial data)
     private String estimateNo;

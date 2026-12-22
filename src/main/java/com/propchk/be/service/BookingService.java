@@ -565,7 +565,13 @@ public class BookingService {
         Booking saved = bookingRepository.save(booking);
 
         if (lead != null) {
-            lead.setReportStatus("Report Sent");
+            if ("REINSPECTION".equalsIgnoreCase(booking.getBookingType())) {
+                lead.setReInspectionReportSent("Yes");
+                lead.setReInspectionReportSentDate(LocalDate.now().toString());
+            } else {
+                lead.setReportStatus("Report Sent");
+                lead.setReportSentDate(LocalDate.now().toString());
+            }
             leadRepository.save(lead);
 
             // Automatically dispatch inspection report email to customer
