@@ -57,6 +57,7 @@ public class BookingService {
     private final TeamsNotificationService teamsNotificationService;
     private final EmailService emailService;
     private final AdminPortalSyncService adminPortalSyncService;
+    private final WatiService watiService;
 
     public BookingService(BookingRepository bookingRepository,
                           EngineerRepository engineerRepository,
@@ -65,7 +66,8 @@ public class BookingService {
                           UserRepository userRepository,
                           TeamsNotificationService teamsNotificationService,
                           EmailService emailService,
-                          AdminPortalSyncService adminPortalSyncService) {
+                          AdminPortalSyncService adminPortalSyncService,
+                          WatiService watiService) {
         this.bookingRepository = bookingRepository;
         this.engineerRepository = engineerRepository;
         this.leaveRepository = leaveRepository;
@@ -74,6 +76,7 @@ public class BookingService {
         this.teamsNotificationService = teamsNotificationService;
         this.emailService = emailService;
         this.adminPortalSyncService = adminPortalSyncService;
+        this.watiService = watiService;
     }
 
     /**
@@ -307,6 +310,11 @@ public class BookingService {
         } catch (Exception e) {
             logger.warn("Failed to send booking creation email: {}", e.getMessage());
         }
+        try {
+            watiService.notifyBookingCreated(lead, saved);
+        } catch (Exception e) {
+            logger.warn("Failed to send Wati booking creation message: {}", e.getMessage());
+        }
 
         logger.info("Booking created — ID {} | Lead {} | {} | {} {} | {} | Status: {}",
                 saved.getId(), lead.getCustomerName(), req.getCity(),
@@ -338,6 +346,11 @@ public class BookingService {
                 }
             } catch (Exception e) {
                 logger.warn("Failed to send booking approval email: {}", e.getMessage());
+            }
+            try {
+                watiService.notifyBookingApproved(lead, saved);
+            } catch (Exception e) {
+                logger.warn("Failed to send Wati booking approval message: {}", e.getMessage());
             }
         });
         logger.info("Booking {} approved by User {}", bookingId, salesUserId);
@@ -417,6 +430,11 @@ public class BookingService {
                 } catch (Exception e) {
                     logger.warn("Failed to send customer engineer-assigned email: {}", e.getMessage());
                 }
+                try {
+                    watiService.notifyEngineerAssigned(lead, saved, eng);
+                } catch (Exception e) {
+                    logger.warn("Failed to send Wati engineer-assigned message: {}", e.getMessage());
+                }
             });
         });
 
@@ -472,6 +490,11 @@ public class BookingService {
             } catch (Exception e) {
                 logger.warn("Failed to send cancellation email: {}", e.getMessage());
             }
+            try {
+                watiService.notifyBookingCancelled(lead, saved);
+            } catch (Exception e) {
+                logger.warn("Failed to send Wati cancellation message: {}", e.getMessage());
+            }
         });
         return saved;
     }
@@ -515,6 +538,11 @@ public class BookingService {
                 }
             } catch (Exception e) {
                 logger.warn("Failed to send postpone email: {}", e.getMessage());
+            }
+            try {
+                watiService.notifyBookingPostponed(lead, saved);
+            } catch (Exception e) {
+                logger.warn("Failed to send Wati postpone message: {}", e.getMessage());
             }
         });
 
@@ -572,6 +600,11 @@ public class BookingService {
                     }
                 } catch (Exception e) {
                     logger.warn("Failed to send inspection-done email: {}", e.getMessage());
+                }
+                try {
+                    watiService.notifyInspectionDone(lead, saved);
+                } catch (Exception e) {
+                    logger.warn("Failed to send Wati inspection-done message: {}", e.getMessage());
                 }
             });
         }
@@ -707,6 +740,11 @@ public class BookingService {
 
             // Two-Way Sync: notify external Admin Portal that report has been dispatched
             adminPortalSyncService.notifyReportSent(lead, saved, reportUrl);
+            try {
+                watiService.notifyReportSent(lead, saved);
+            } catch (Exception e) {
+                logger.warn("Failed to send Wati report-sent message: {}", e.getMessage());
+            }
         }
         return saved;
     }
@@ -827,6 +865,11 @@ public class BookingService {
             }
         } catch (Exception e) {
             logger.warn("Failed to send reschedule email: {}", e.getMessage());
+        }
+        try {
+            watiService.notifyBookingRescheduled(leadToUpdate, saved, oldDate != null ? oldDate.toString() : null);
+        } catch (Exception e) {
+            logger.warn("Failed to send Wati reschedule message: {}", e.getMessage());
         }
 
         logger.info("Booking {} rescheduled to {} {} {} by User {} | Previous engineer: {} cleared | New status: {}",

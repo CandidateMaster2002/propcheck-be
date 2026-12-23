@@ -38,6 +38,7 @@ public class ZohoLeadMapper {
     private final EngineerRepository engineerRepository;
     private final AdminPortalSyncService adminPortalSyncService;
     private final EmailService emailService;
+    private final WatiService watiService;
 
     private volatile Map<String, Engineer> engineerByNameCache = null;
     private volatile long engineerCacheLoadedAt = 0;
@@ -47,13 +48,15 @@ public class ZohoLeadMapper {
                           BookingRepository bookingRepository,
                           EngineerRepository engineerRepository,
                           AdminPortalSyncService adminPortalSyncService,
-                          EmailService emailService) {
+                          EmailService emailService,
+                          WatiService watiService) {
         this.leadRepository = leadRepository;
         this.userRepository = userRepository;
         this.bookingRepository = bookingRepository;
         this.engineerRepository = engineerRepository;
         this.adminPortalSyncService = adminPortalSyncService;
         this.emailService = emailService;
+        this.watiService = watiService;
     }
 
     private Map<String, Engineer> getEngineerByNameMap() {
@@ -171,6 +174,11 @@ public class ZohoLeadMapper {
                     emailService.sendCustomerWelcomeEmail(email, user.getName(), propertyName, "123password");
                 } catch (Exception e) {
                     logger.warn("Failed to send welcome email to {}: {}", email, e.getMessage());
+                }
+                try {
+                    watiService.notifyWelcomeIfConfigured(saved);
+                } catch (Exception e) {
+                    logger.warn("Failed to send Wati welcome message: {}", e.getMessage());
                 }
             }
         }
