@@ -37,6 +37,7 @@ public class ZohoLeadMapper {
     private final BookingRepository bookingRepository;
     private final EngineerRepository engineerRepository;
     private final AdminPortalSyncService adminPortalSyncService;
+    private final EmailService emailService;
 
     private volatile Map<String, Engineer> engineerByNameCache = null;
     private volatile long engineerCacheLoadedAt = 0;
@@ -45,12 +46,14 @@ public class ZohoLeadMapper {
                           UserRepository userRepository,
                           BookingRepository bookingRepository,
                           EngineerRepository engineerRepository,
-                          AdminPortalSyncService adminPortalSyncService) {
+                          AdminPortalSyncService adminPortalSyncService,
+                          EmailService emailService) {
         this.leadRepository = leadRepository;
         this.userRepository = userRepository;
         this.bookingRepository = bookingRepository;
         this.engineerRepository = engineerRepository;
         this.adminPortalSyncService = adminPortalSyncService;
+        this.emailService = emailService;
     }
 
     private Map<String, Engineer> getEngineerByNameMap() {
@@ -163,6 +166,12 @@ public class ZohoLeadMapper {
                 user.setCity(saved.getCity());
                 userRepository.save(user);
                 logger.info("Auto-created CUSTOMER account for email: {}", email);
+                try {
+                    String propertyName = saved.getProjectName() != null ? saved.getProjectName() : "Your Property";
+                    emailService.sendCustomerWelcomeEmail(email, user.getName(), propertyName, "123password");
+                } catch (Exception e) {
+                    logger.warn("Failed to send welcome email to {}: {}", email, e.getMessage());
+                }
             }
         }
 

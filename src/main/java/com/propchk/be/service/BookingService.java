@@ -292,6 +292,22 @@ public class BookingService {
         // Two-Way Sync: Notify external B2C Admin Portal
         adminPortalSyncService.notifyBookingCreated(lead, saved);
 
+        // Email notification to customer
+        try {
+            if (lead.getEmail() != null && !lead.getEmail().trim().isEmpty()) {
+                String prop = buildPropertyLabel(lead, saved.getCity());
+                String dateStr = saved.getDate().toString();
+                String timeStr = saved.getSlotTime() != null ? saved.getSlotTime() : saved.getSlot();
+                if ("PENDING_APPROVAL".equals(status)) {
+                    emailService.sendBookingPendingEmail(lead.getEmail(), lead.getCustomerName(), prop, dateStr, timeStr);
+                } else {
+                    emailService.sendBookingConfirmationEmail(lead.getEmail(), lead.getCustomerName(), prop, dateStr, timeStr);
+                }
+            }
+        } catch (Exception e) {
+            logger.warn("Failed to send booking creation email: {}", e.getMessage());
+        }
+
         logger.info("Booking created — ID {} | Lead {} | {} | {} {} | {} | Status: {}",
                 saved.getId(), lead.getCustomerName(), req.getCity(),
                 req.getDate(), req.getSlot(), req.getBookingType(), status);
@@ -313,6 +329,17 @@ public class BookingService {
         booking.setApprovedByUserId(salesUserId);
         booking.setUpdatedAt(Instant.now());
         Booking saved = bookingRepository.save(booking);
+        leadRepository.findById(saved.getLeadId()).ifPresent(lead -> {
+            try {
+                if (lead.getEmail() != null && !lead.getEmail().trim().isEmpty()) {
+                    String prop = buildPropertyLabel(lead, saved.getCity());
+                    String timeStr = saved.getSlotTime() != null ? saved.getSlotTime() : saved.getSlot();
+                    emailService.sendBookingConfirmationEmail(lead.getEmail(), lead.getCustomerName(), prop, saved.getDate().toString(), timeStr);
+                }
+            } catch (Exception e) {
+                logger.warn("Failed to send booking approval email: {}", e.getMessage());
+            }
+        });
         logger.info("Booking {} approved by User {}", bookingId, salesUserId);
         return saved;
     }
@@ -363,6 +390,33 @@ public class BookingService {
                 lead.setInspectionDoneBy(eng.getName());
                 leadRepository.save(lead);
                 adminPortalSyncService.notifyEngineerAssigned(lead, saved, eng);
+                String prop = buildPropertyLabel(lead, saved.getCity());
+                String dateStr = saved.getDate().toString();
+                String timeStr = saved.getSlotTime() != null ? saved.getSlotTime() : saved.getSlot();
+                try {
+                    emailService.sendEngineerAssignedEmail(eng.getEmail(), eng.getName(), lead.getCustomerName(), prop, dateStr, timeStr, lead.getPhone());
+                } catch (Exception e) {
+                    logger.warn("Failed to send engineer assignment email to {}: {}", eng.getEmail(), e.getMessage());
+                }
+                try {
+                    if (lead.getEmail() != null && !lead.getEmail().trim().isEmpty()) {
+                        emailService.sendBookingStatusEmail(
+                                lead.getEmail(),
+                                "Engineer Assigned – PropCheck Inspection on " + dateStr,
+                                "Engineer Assigned",
+                                "Engineer Allotted",
+                                "#dbeafe",
+                                "#1e40af",
+                                "Dear <strong>" + (lead.getCustomerName() != null ? lead.getCustomerName() : "Homeowner") + "</strong>,<br/><br/>An inspection engineer (<strong>" + eng.getName() + "</strong>) has been assigned to your property inspection.",
+                                prop,
+                                dateStr,
+                                timeStr,
+                                false
+                        );
+                    }
+                } catch (Exception e) {
+                    logger.warn("Failed to send customer engineer-assigned email: {}", e.getMessage());
+                }
             });
         });
 
@@ -396,6 +450,28 @@ public class BookingService {
             } catch (Exception e) {
                 logger.error("Failed to send Teams cancellation notification: {}", e.getMessage());
             }
+            try {
+                if (lead.getEmail() != null && !lead.getEmail().trim().isEmpty()) {
+                    String prop = buildPropertyLabel(lead, saved.getCity());
+                    String timeStr = saved.getSlotTime() != null ? saved.getSlotTime() : saved.getSlot();
+                    emailService.sendBookingStatusEmail(
+                            lead.getEmail(),
+                            "Booking Cancelled – PropCheck Inspection",
+                            "Booking Cancelled",
+                            "Cancelled",
+                            "#fee2e2",
+                            "#991b1b",
+                            "Dear <strong>" + (lead.getCustomerName() != null ? lead.getCustomerName() : "Homeowner") + "</strong>,<br/><br/>Your property inspection booking has been cancelled."
+                                    + (saved.getCancelReason() != null ? " Reason: <em>" + saved.getCancelReason() + "</em>." : ""),
+                            prop,
+                            saved.getDate().toString(),
+                            timeStr,
+                            false
+                    );
+                }
+            } catch (Exception e) {
+                logger.warn("Failed to send cancellation email: {}", e.getMessage());
+            }
         });
         return saved;
     }
@@ -417,6 +493,29 @@ public class BookingService {
             lead.setInspectionDateAndTime("POSTPONED");
             leadRepository.save(lead);
             adminPortalSyncService.notifyBookingPostponed(lead, saved, remark);
+            try {
+                if (lead.getEmail() != null && !lead.getEmail().trim().isEmpty()) {
+                    String prop = buildPropertyLabel(lead, saved.getCity());
+                    String timeStr = saved.getSlotTime() != null ? saved.getSlotTime() : saved.getSlot();
+                    emailService.sendBookingStatusEmail(
+                            lead.getEmail(),
+                            "Inspection Put On Hold – PropCheck",
+                            "Inspection On Hold",
+                            "Postponed",
+                            "#fef3c7",
+                            "#92400e",
+                            "Dear <strong>" + (lead.getCustomerName() != null ? lead.getCustomerName() : "Homeowner") + "</strong>,<br/><br/>Your inspection has been put on hold."
+                                    + (saved.getPostponeReason() != null ? " Note: <em>" + saved.getPostponeReason() + "</em>." : "")
+                                    + " You can reschedule anytime from your portal.",
+                            prop,
+                            saved.getDate().toString(),
+                            timeStr,
+                            false
+                    );
+                }
+            } catch (Exception e) {
+                logger.warn("Failed to send postpone email: {}", e.getMessage());
+            }
         });
 
         logger.info("Booking {} postponed with remark: '{}' by User {}", bookingId, remark, userId);
@@ -453,6 +552,27 @@ public class BookingService {
             leadRepository.findById(booking.getLeadId()).ifPresent(lead -> {
                 lead.setReportStatus("Inspection Done");
                 leadRepository.save(lead);
+                try {
+                    if (lead.getEmail() != null && !lead.getEmail().trim().isEmpty()) {
+                        String prop = buildPropertyLabel(lead, saved.getCity());
+                        String timeStr = saved.getSlotTime() != null ? saved.getSlotTime() : saved.getSlot();
+                        emailService.sendBookingStatusEmail(
+                                lead.getEmail(),
+                                "Inspection Completed – PropCheck Quality Review in Progress",
+                                "Inspection Completed",
+                                "Inspection Done",
+                                "#e0e7ff",
+                                "#3730a3",
+                                "Dear <strong>" + (lead.getCustomerName() != null ? lead.getCustomerName() : "Homeowner") + "</strong>,<br/><br/>Our engineer has completed the on-site inspection of your property. Our quality validation team is now reviewing the findings and will share your final report shortly.",
+                                prop,
+                                saved.getDate().toString(),
+                                timeStr,
+                                false
+                        );
+                    }
+                } catch (Exception e) {
+                    logger.warn("Failed to send inspection-done email: {}", e.getMessage());
+                }
             });
         }
         return saved;
@@ -582,7 +702,7 @@ public class BookingService {
             Integer score = booking.getInsScore();
 
             if (customerEmail != null && !customerEmail.trim().isEmpty()) {
-                emailService.sendInspectionReportEmail(customerEmail, customerName, property, reportUrl, score);
+                emailService.sendInspectionReportEmail(customerEmail, customerName, property, reportUrl, score, saved.getId());
             }
 
             // Two-Way Sync: notify external Admin Portal that report has been dispatched
@@ -685,6 +805,28 @@ public class BookingService {
             teamsNotificationService.sendRescheduleAlertNotification(saved, leadToUpdate, oldDate, newDate, role);
         } catch (Exception e) {
             logger.error("Failed to send Teams reschedule alert: {}", e.getMessage());
+        }
+
+        try {
+            if (leadToUpdate.getEmail() != null && !leadToUpdate.getEmail().trim().isEmpty()) {
+                String prop = buildPropertyLabel(leadToUpdate, saved.getCity());
+                String timeStr = saved.getSlotTime() != null ? saved.getSlotTime() : saved.getSlot();
+                emailService.sendBookingStatusEmail(
+                        leadToUpdate.getEmail(),
+                        "Booking Rescheduled – PropCheck Inspection on " + newDate,
+                        "Booking Rescheduled",
+                        "Rescheduled",
+                        "#dbeafe",
+                        "#1e40af",
+                        "Dear <strong>" + (leadToUpdate.getCustomerName() != null ? leadToUpdate.getCustomerName() : "Homeowner") + "</strong>,<br/><br/>Your property inspection has been rescheduled from <strong>" + oldDate + "</strong> to <strong>" + newDate + "</strong>.",
+                        prop,
+                        newDate.toString(),
+                        timeStr,
+                        true
+                );
+            }
+        } catch (Exception e) {
+            logger.warn("Failed to send reschedule email: {}", e.getMessage());
         }
 
         logger.info("Booking {} rescheduled to {} {} {} by User {} | Previous engineer: {} cleared | New status: {}",
@@ -880,5 +1022,15 @@ public class BookingService {
         );
 
         return saved;
+    }
+
+    private String buildPropertyLabel(Lead lead, String fallbackCity) {
+        if (lead.getProjectName() != null && !lead.getProjectName().trim().isEmpty()) {
+            String flat = (lead.getFlatNo() != null && !lead.getFlatNo().trim().isEmpty())
+                    ? " - " + lead.getFlatNo().trim()
+                    : "";
+            return lead.getProjectName().trim() + flat;
+        }
+        return fallbackCity != null ? fallbackCity : "Your Property";
     }
 }

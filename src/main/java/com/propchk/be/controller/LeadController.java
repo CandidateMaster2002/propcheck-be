@@ -18,17 +18,20 @@ public class LeadController {
     private final com.propchk.be.repository.BookingRepository bookingRepository;
     private final com.propchk.be.repository.EngineerRepository engineerRepository;
     private final com.propchk.be.repository.UserRepository userRepository;
+    private final com.propchk.be.service.EmailService emailService;
 
     public LeadController(ZohoLeadSyncService zohoLeadSyncService, 
                           LeadRepository leadRepository,
                           com.propchk.be.repository.BookingRepository bookingRepository,
                           com.propchk.be.repository.EngineerRepository engineerRepository,
-                          com.propchk.be.repository.UserRepository userRepository) {
+                          com.propchk.be.repository.UserRepository userRepository,
+                          com.propchk.be.service.EmailService emailService) {
         this.zohoLeadSyncService = zohoLeadSyncService;
         this.leadRepository = leadRepository;
         this.bookingRepository = bookingRepository;
         this.engineerRepository = engineerRepository;
         this.userRepository = userRepository;
+        this.emailService = emailService;
     }
 
     @PostMapping("/sync")
@@ -176,6 +179,53 @@ public class LeadController {
         return leadRepository.findById(id).map(lead -> {
             lead.setRemarks(payload.get("remarks"));
             return ResponseEntity.ok(leadRepository.save(lead));
+        }).orElse(ResponseEntity.notFound().build());
+    }
+
+    /**
+     * Send (or resend) customer portal login credentials to the lead's email.
+     * Creates the CUSTOMER user account if it doesn't exist yet.
+     */
+    @PostMapping("/{id}/send-credentials")
+    public ResponseEntity<?> sendCredentials(@PathVariable Long id) {
+        return leadRepository.findById(id).map(lead -> {
+            if (lead.getEmail() == null || lead.getEmail().trim().isEmpty()) {
+                return ResponseEntity.badRequest().body(Map.of(
+                        "status", false,
+                        "error", "Lead does not have an email address"
+                ));
+            }
+            String email = lead.getEmail().trim();
+            com.propchk.be.entity.User customerUser = userRepository.findByEmail(email).orElseGet(() -> {
+                com.propchk.be.entity.User u = new com.propchk.be.entity.User();
+                u.setName(lead.getCustomerName() != null ? lead.getCustomerName() : "Customer");
+                u.setEmail(email);
+                u.setPassword("123password");
+                u.setRole(com.propchk.be.entity.Role.CUSTOMER);
+                u.setCity(lead.getCity());
+                return userRepository.save(u);
+            });
+
+            String propertyName = lead.getProjectName() != null ? lead.getProjectName() : "Your Property";
+            boolean sent = emailService.sendCustomerWelcomeEmail(
+                    email,
+                    customerUser.getName(),
+                    propertyName,
+                    customerUser.getPassword()
+            );
+
+            if (!sent) {
+                return ResponseEntity.status(500).body(Map.of(
+                        "status", false,
+                        "error", "Failed to send email via SMTP. Check backend logs."
+                ));
+            }
+
+            return ResponseEntity.ok(Map.of(
+                    "status", true,
+                    "email", email,
+                    "message", "Login credentials sent to " + email
+            ));
         }).orElse(ResponseEntity.notFound().build());
     }
 }

@@ -30,61 +30,162 @@ public class EmailService {
 
     /**
      * Sends a welcome email to a newly registered customer.
-     *
-     * @param toEmail    customer's email address
-     * @param toName     customer's display name
-     * @param propertyAddress  the property address being inspected
      */
     public void sendCustomerWelcomeEmail(String toEmail, String toName, String propertyAddress) {
+        sendCustomerWelcomeEmail(toEmail, toName, propertyAddress, null);
+    }
+
+    /**
+     * Sends a welcome & portal credentials email to a customer.
+     *
+     * @return true if sent successfully, false otherwise
+     */
+    public boolean sendCustomerWelcomeEmail(String toEmail, String toName, String propertyAddress, String portalPassword) {
+        if (toEmail == null || toEmail.trim().isEmpty()) {
+            log.warn("Cannot send welcome email: recipient email is missing");
+            return false;
+        }
         try {
             MimeMessage message = mailSender.createMimeMessage();
             MimeMessageHelper helper = new MimeMessageHelper(message, true, "UTF-8");
 
             helper.setFrom(fromAddress, "PropCheck Team");
-            helper.setTo(toEmail);
-            helper.setSubject("Welcome to PropCheck – Your Inspection is Scheduled");
+            helper.setTo(toEmail.trim());
+            helper.setSubject("Welcome to PropCheck – Your Customer Portal Login Details");
 
-            String htmlBody = buildWelcomeHtml(toName, propertyAddress);
+            String htmlBody = buildWelcomeHtml(toName, propertyAddress, toEmail.trim(), portalPassword);
             helper.setText(htmlBody, true);
 
             mailSender.send(message);
             log.info("Welcome email sent to {}", toEmail);
+            return true;
         } catch (MailException | MessagingException e) {
             log.error("Failed to send welcome email to {}: {}", toEmail, e.getMessage());
+            return false;
         } catch (Exception e) {
             log.error("Unexpected error sending welcome email to {}: {}", toEmail, e.getMessage());
+            return false;
         }
     }
 
     /**
      * Sends a booking confirmation email with the 6 PM cutoff notice.
-     *
-     * @param toEmail           customer's email address
-     * @param toName            customer's display name
-     * @param propertyAddress   the property being inspected
-     * @param inspectionDate    formatted inspection date (e.g. "12 November 2026")
-     * @param inspectionTime    formatted inspection time slot (e.g. "09:30 AM")
      */
     public void sendBookingConfirmationEmail(String toEmail, String toName,
                                               String propertyAddress,
                                               String inspectionDate, String inspectionTime) {
+        sendBookingStatusEmail(
+                toEmail,
+                "Booking Confirmed – PropCheck Inspection on " + inspectionDate,
+                "Booking Confirmed",
+                "Confirmed",
+                "#dcfce7",
+                "#166534",
+                "Dear <strong>" + escapeHtml(toName != null ? toName : "Homeowner") + "</strong>,<br/><br/>Your property inspection has been successfully booked. Here are your details:",
+                propertyAddress,
+                inspectionDate,
+                inspectionTime,
+                true
+        );
+    }
+
+    /**
+     * Sends a booking received (pending approval) email.
+     */
+    public void sendBookingPendingEmail(String toEmail, String toName,
+                                        String propertyAddress,
+                                        String inspectionDate, String inspectionTime) {
+        sendBookingStatusEmail(
+                toEmail,
+                "Inspection Request Received – PropCheck (" + inspectionDate + ")",
+                "Inspection Request Received",
+                "Pending Approval",
+                "#fef3c7",
+                "#92400e",
+                "Dear <strong>" + escapeHtml(toName != null ? toName : "Homeowner") + "</strong>,<br/><br/>We have received your inspection booking request. Our team will review and confirm your slot shortly.",
+                propertyAddress,
+                inspectionDate,
+                inspectionTime,
+                false
+        );
+    }
+
+    /**
+     * Sends a generic booking lifecycle update email (rescheduled, postponed, cancelled, inspection done).
+     */
+    public void sendBookingStatusEmail(String toEmail, String subject, String heading,
+                                       String badgeText, String badgeBg, String badgeColor,
+                                       String introHtml, String propertyAddress,
+                                       String inspectionDate, String inspectionTime,
+                                       boolean includeCutoffNotice) {
+        if (toEmail == null || toEmail.trim().isEmpty()) {
+            log.warn("Cannot send booking status email '{}': recipient email is missing", heading);
+            return;
+        }
         try {
             MimeMessage message = mailSender.createMimeMessage();
             MimeMessageHelper helper = new MimeMessageHelper(message, true, "UTF-8");
 
             helper.setFrom(fromAddress, "PropCheck Team");
-            helper.setTo(toEmail);
-            helper.setSubject("Booking Confirmed – PropCheck Inspection on " + inspectionDate);
+            helper.setTo(toEmail.trim());
+            helper.setSubject(subject);
 
-            String htmlBody = buildConfirmationHtml(toName, propertyAddress, inspectionDate, inspectionTime);
+            String htmlBody = buildBookingStatusHtml(heading, badgeText, badgeBg, badgeColor,
+                    introHtml, propertyAddress, inspectionDate, inspectionTime, includeCutoffNotice);
             helper.setText(htmlBody, true);
 
             mailSender.send(message);
-            log.info("Booking confirmation email sent to {} for date {}", toEmail, inspectionDate);
+            log.info("Booking email '{}' sent to {}", heading, toEmail);
         } catch (MailException | MessagingException e) {
-            log.error("Failed to send confirmation email to {}: {}", toEmail, e.getMessage());
+            log.error("Failed to send booking email '{}' to {}: {}", heading, toEmail, e.getMessage());
         } catch (Exception e) {
-            log.error("Unexpected error sending confirmation email to {}: {}", toEmail, e.getMessage());
+            log.error("Unexpected error sending booking email '{}' to {}: {}", heading, toEmail, e.getMessage());
+        }
+    }
+
+    /**
+     * Notifies an assigned engineer of their inspection assignment.
+     */
+    public void sendEngineerAssignedEmail(String engineerEmail, String engineerName,
+                                          String customerName, String propertyAddress,
+                                          String inspectionDate, String inspectionTime,
+                                          String customerPhone) {
+        if (engineerEmail == null || engineerEmail.trim().isEmpty()) {
+            return;
+        }
+        try {
+            MimeMessage message = mailSender.createMimeMessage();
+            MimeMessageHelper helper = new MimeMessageHelper(message, true, "UTF-8");
+
+            helper.setFrom(fromAddress, "PropCheck Operations");
+            helper.setTo(engineerEmail.trim());
+            helper.setSubject("New Inspection Assigned – " + inspectionDate + " (" + inspectionTime + ")");
+
+            String htmlBody = "<!DOCTYPE html><html><body style='font-family:Arial,sans-serif;color:#333;'>"
+                    + "<div style='max-width:600px;margin:auto;padding:24px;border:1px solid #e5e7eb;border-radius:8px;'>"
+                    + "<h2 style='color:#1d4ed8;'>New Inspection Assigned</h2>"
+                    + "<p>Hi <strong>" + escapeHtml(engineerName != null ? engineerName : "Engineer") + "</strong>,</p>"
+                    + "<p>You have been assigned to a property inspection. Please review the details below:</p>"
+                    + "<table style='width:100%;border-collapse:collapse;margin:16px 0;'>"
+                    + "<tr><td style='padding:8px;background:#f3f4f6;font-weight:bold;width:40%;'>Customer</td>"
+                    + "<td style='padding:8px;'>" + escapeHtml(customerName != null ? customerName : "N/A") + "</td></tr>"
+                    + "<tr><td style='padding:8px;background:#f3f4f6;font-weight:bold;'>Phone</td>"
+                    + "<td style='padding:8px;'>" + escapeHtml(customerPhone != null ? customerPhone : "N/A") + "</td></tr>"
+                    + "<tr><td style='padding:8px;background:#f3f4f6;font-weight:bold;'>Property</td>"
+                    + "<td style='padding:8px;'>" + escapeHtml(propertyAddress != null ? propertyAddress : "N/A") + "</td></tr>"
+                    + "<tr><td style='padding:8px;background:#f3f4f6;font-weight:bold;'>Date &amp; Time</td>"
+                    + "<td style='padding:8px;'>" + escapeHtml(inspectionDate) + " at " + escapeHtml(inspectionTime) + "</td></tr>"
+                    + "</table>"
+                    + "<p>Please open the <strong>PropCheck Inspector App</strong> to view the checklist and complete the inspection.</p>"
+                    + "<hr style='margin:24px 0;border:none;border-top:1px solid #e5e7eb;'/>"
+                    + "<p style='font-size:12px;color:#9ca3af;'>PropCheck Operations</p>"
+                    + "</div></body></html>";
+
+            helper.setText(htmlBody, true);
+            mailSender.send(message);
+            log.info("Engineer assignment email sent to {}", engineerEmail);
+        } catch (Exception e) {
+            log.error("Failed to send engineer assignment email to {}: {}", engineerEmail, e.getMessage());
         }
     }
 
@@ -92,6 +193,10 @@ public class EmailService {
      * Sends the final Inspection Report email to the customer with direct portal access link.
      */
     public void sendInspectionReportEmail(String toEmail, String toName, String propertyAddress, String reportUrl, Integer insScore) {
+        sendInspectionReportEmail(toEmail, toName, propertyAddress, reportUrl, insScore, null);
+    }
+
+    public void sendInspectionReportEmail(String toEmail, String toName, String propertyAddress, String reportUrl, Integer insScore, Long bookingId) {
         if (toEmail == null || toEmail.trim().isEmpty()) {
             log.warn("Cannot send inspection report email: recipient email is missing");
             return;
@@ -101,10 +206,14 @@ public class EmailService {
             MimeMessageHelper helper = new MimeMessageHelper(message, true, "UTF-8");
 
             helper.setFrom(fromAddress, "PropCheck Quality Team");
-            helper.setTo(toEmail);
+            helper.setTo(toEmail.trim());
             helper.setSubject("Your PropCheck Inspection Report is Ready – " + (propertyAddress != null ? propertyAddress : "Property"));
 
-            String htmlBody = buildReportHtml(toName, propertyAddress, reportUrl, insScore);
+            String effectiveUrl = (reportUrl != null && !reportUrl.trim().isEmpty())
+                    ? reportUrl.trim()
+                    : (bookingId != null ? (portalUrl + "/reports/" + bookingId) : (portalUrl + "/my-bookings"));
+
+            String htmlBody = buildReportHtml(toName, propertyAddress, effectiveUrl, insScore);
             helper.setText(htmlBody, true);
 
             mailSender.send(message);
@@ -118,16 +227,32 @@ public class EmailService {
 
     // ─── HTML Builders ───────────────────────────────────────────────────────
 
-    private String buildWelcomeHtml(String name, String propertyAddress) {
+    private String buildWelcomeHtml(String name, String propertyAddress, String loginEmail, String portalPassword) {
+        String credentialsBlock = "";
+        if (portalPassword != null && !portalPassword.trim().isEmpty()) {
+            credentialsBlock = "<div style='background:#eff6ff;border:1px solid #bfdbfe;border-radius:6px;padding:14px;margin:20px 0;'>"
+                    + "<div style='font-weight:bold;color:#1e40af;margin-bottom:8px;'>Your Customer Portal Login Credentials</div>"
+                    + "<p style='margin:4px 0;'><strong>Portal URL:</strong> <a href='" + portalUrl + "'>" + portalUrl + "</a></p>"
+                    + "<p style='margin:4px 0;'><strong>Email:</strong> " + escapeHtml(loginEmail) + "</p>"
+                    + "<p style='margin:4px 0;'><strong>Password:</strong> <code>" + escapeHtml(portalPassword) + "</code></p>"
+                    + "</div>"
+                    + "<div style='text-align:center;margin:24px 0;'>"
+                    + "<a href='" + portalUrl + "' style='background:#2563eb;color:#ffffff;text-decoration:none;font-weight:bold;font-size:15px;padding:12px 24px;border-radius:6px;display:inline-block;'>Log In to PropCheck Portal</a>"
+                    + "</div>";
+        }
+        String propertyBlock = (propertyAddress != null && !propertyAddress.trim().isEmpty())
+                ? "<blockquote style='background:#f3f4f6;padding:12px;border-left:4px solid #1d4ed8;margin:16px 0;'>"
+                  + "<strong>" + escapeHtml(propertyAddress) + "</strong></blockquote>"
+                : "";
+
         return "<!DOCTYPE html><html><body style='font-family:Arial,sans-serif;color:#333;'>"
                 + "<div style='max-width:600px;margin:auto;padding:24px;border:1px solid #e5e7eb;border-radius:8px;'>"
                 + "<h2 style='color:#1d4ed8;'>Welcome to PropCheck!</h2>"
-                + "<p>Dear <strong>" + escapeHtml(name) + "</strong>,</p>"
-                + "<p>Thank you for registering with <strong>PropCheck</strong>. We are delighted to assist you "
-                + "with the inspection of your property at:</p>"
-                + "<blockquote style='background:#f3f4f6;padding:12px;border-left:4px solid #1d4ed8;margin:16px 0;'>"
-                + "<strong>" + escapeHtml(propertyAddress) + "</strong></blockquote>"
-                + "<p>Our team will reach out shortly to schedule your inspection at the earliest available slot.</p>"
+                + "<p>Dear <strong>" + escapeHtml(name != null ? name : "Customer") + "</strong>,</p>"
+                + "<p>Thank you for choosing <strong>PropCheck</strong> for your property inspection.</p>"
+                + propertyBlock
+                + credentialsBlock
+                + "<p>You can track your inspection schedule, status, and download your final report directly from the portal.</p>"
                 + "<p style='margin-top:24px;'>If you have any questions, please contact us at "
                 + "<a href='mailto:support@propcheck.in'>support@propcheck.in</a>.</p>"
                 + "<hr style='margin:24px 0;border:none;border-top:1px solid #e5e7eb;'/>"
@@ -164,27 +289,36 @@ public class EmailService {
                 + "</div></body></html>";
     }
 
-    private String buildConfirmationHtml(String name, String propertyAddress,
-                                          String inspectionDate, String inspectionTime) {
+    private String buildBookingStatusHtml(String heading, String badgeText, String badgeBg, String badgeColor,
+                                          String introHtml, String propertyAddress,
+                                          String inspectionDate, String inspectionTime,
+                                          boolean includeCutoffNotice) {
+        String cutoffBlock = includeCutoffNotice
+                ? "<div style='background:#fef3c7;border:1px solid #f59e0b;border-radius:6px;padding:14px;margin:20px 0;'>"
+                  + "<strong>&#9888; Important Notice:</strong><br/>"
+                  + "If you need to reschedule or cancel your inspection, please communicate with us "
+                  + "<strong>before 6:00 PM on the day prior to your scheduled inspection</strong>. "
+                  + "Requests received after this cutoff cannot be guaranteed."
+                  + "</div>"
+                : "";
+
         return "<!DOCTYPE html><html><body style='font-family:Arial,sans-serif;color:#333;'>"
                 + "<div style='max-width:600px;margin:auto;padding:24px;border:1px solid #e5e7eb;border-radius:8px;'>"
-                + "<h2 style='color:#1d4ed8;'>Booking Confirmed – PropCheck</h2>"
-                + "<p>Dear <strong>" + escapeHtml(name) + "</strong>,</p>"
-                + "<p>Your property inspection has been successfully booked. Here are your details:</p>"
+                + "<div style='display:flex;justify-content:space-between;align-items:center;'>"
+                + "<h2 style='color:#1d4ed8;margin:0;'>" + escapeHtml(heading) + " – PropCheck</h2>"
+                + "<span style='background:" + badgeBg + ";color:" + badgeColor + ";padding:4px 10px;border-radius:12px;font-size:12px;font-weight:bold;'>"
+                + escapeHtml(badgeText) + "</span>"
+                + "</div>"
+                + "<p style='margin-top:16px;'>" + introHtml + "</p>"
                 + "<table style='width:100%;border-collapse:collapse;margin:16px 0;'>"
                 + "<tr><td style='padding:8px;background:#f3f4f6;font-weight:bold;width:40%;'>Property</td>"
-                + "<td style='padding:8px;'>" + escapeHtml(propertyAddress) + "</td></tr>"
+                + "<td style='padding:8px;'>" + escapeHtml(propertyAddress != null ? propertyAddress : "N/A") + "</td></tr>"
                 + "<tr><td style='padding:8px;background:#f3f4f6;font-weight:bold;'>Inspection Date</td>"
-                + "<td style='padding:8px;'>" + escapeHtml(inspectionDate) + "</td></tr>"
+                + "<td style='padding:8px;'>" + escapeHtml(inspectionDate != null ? inspectionDate : "N/A") + "</td></tr>"
                 + "<tr><td style='padding:8px;background:#f3f4f6;font-weight:bold;'>Time Slot</td>"
-                + "<td style='padding:8px;'>" + escapeHtml(inspectionTime) + "</td></tr>"
+                + "<td style='padding:8px;'>" + escapeHtml(inspectionTime != null ? inspectionTime : "N/A") + "</td></tr>"
                 + "</table>"
-                + "<div style='background:#fef3c7;border:1px solid #f59e0b;border-radius:6px;padding:14px;margin:20px 0;'>"
-                + "<strong>&#9888; Important Notice:</strong><br/>"
-                + "If you need to reschedule or cancel your inspection, please communicate with us "
-                + "<strong>before 6:00 PM on the day prior to your scheduled inspection</strong>. "
-                + "Requests received after this cutoff cannot be guaranteed."
-                + "</div>"
+                + cutoffBlock
                 + "<p>You can manage your booking anytime at "
                 + "<a href='" + portalUrl + "'>" + portalUrl + "</a>.</p>"
                 + "<hr style='margin:24px 0;border:none;border-top:1px solid #e5e7eb;'/>"
