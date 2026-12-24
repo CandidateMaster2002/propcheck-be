@@ -36,17 +36,20 @@ public class ZohoWebhookController {
     private final RestTemplate restTemplate;
     private final com.propchk.be.service.TeamsNotificationService teamsNotificationService;
     private final com.propchk.be.repository.LeadRepository leadRepository;
+    private final com.propchk.be.repository.BookingRepository bookingRepository;
 
     public ZohoWebhookController(ZohoTokenService zohoTokenService,
                                   ZohoLeadMapper leadMapper,
                                   RestTemplate restTemplate,
                                   com.propchk.be.service.TeamsNotificationService teamsNotificationService,
-                                  com.propchk.be.repository.LeadRepository leadRepository) {
+                                  com.propchk.be.repository.LeadRepository leadRepository,
+                                  com.propchk.be.repository.BookingRepository bookingRepository) {
         this.zohoTokenService = zohoTokenService;
         this.leadMapper = leadMapper;
         this.restTemplate = restTemplate;
         this.teamsNotificationService = teamsNotificationService;
         this.leadRepository = leadRepository;
+        this.bookingRepository = bookingRepository;
     }
 
     /**
@@ -92,6 +95,11 @@ public class ZohoWebhookController {
 
         logger.info("Extracted Zoho lead ID: {}", zohoId);
 
+        if (isDeleteEvent(payload)) {
+            boolean deleted = deleteLocalLeadByZohoId(zohoId);
+            return ResponseEntity.ok(Map.of("status", "ok", "action", deleted ? "deleted" : "not_found", "zohoId", zohoId));
+        }
+
         // 3. Fetch the full record from Zoho CRM (webhooks carry minimal data;
         //    fetching the full record guarantees we have the complete, current field set)
         Map<String, Object> fullRecord;
@@ -104,17 +112,19 @@ public class ZohoWebhookController {
         }
 
         if (fullRecord == null) {
-            logger.warn("Zoho CRM returned no record for id {}. Skipping.", zohoId);
-            return ResponseEntity.ok(Map.of("status", "ignored", "reason", "record_not_found_in_crm"));
+            boolean deleted = deleteLocalLeadByZohoId(zohoId);
+            logger.warn("Zoho CRM returned no record for id {}. Local cleanup deleted={}", zohoId, deleted);
+            return ResponseEntity.ok(Map.of("status", deleted ? "deleted" : "ignored", "reason", "record_not_found_in_crm"));
         }
 
         logger.info("Fetched full record for id {}. Fields present: {}", zohoId, fullRecord.keySet());
 
-        // 4. Only process "Lead Won" records — ignore every other edit
+        // 4. Only keep "Lead Won" records in portal; if status moved away from Lead Won, remove local copy if present
         Object leadStatus = fullRecord.get("Lead_Status");
         if (!"Lead Won".equals(leadStatus)) {
-            logger.info("Lead {} has status '{}', not 'Lead Won'. Ignoring.", zohoId, leadStatus);
-            return ResponseEntity.ok(Map.of("status", "ignored", "reason", "not_lead_won"));
+            boolean removed = deleteLocalLeadByZohoId(zohoId);
+            logger.info("Lead {} has status '{}', not 'Lead Won'. removedLocal={}", zohoId, leadStatus, removed);
+            return ResponseEntity.ok(Map.of("status", removed ? "removed" : "ignored", "reason", "not_lead_won"));
         }
 
         // 5. Upsert into our DB using the shared mapper
@@ -140,6 +150,43 @@ public class ZohoWebhookController {
         response.put("zohoId", zohoId);
         response.put("localLeadId", saved.getId());
         return ResponseEntity.ok(response);
+    }
+
+    /**
+     * POST /api/webhooks/zoho/lead-delete
+     * Dedicated webhook endpoint for Zoho CRM Lead deletion notifications.
+     */
+    @PostMapping("/lead-delete")
+    public ResponseEntity<Map<String, Object>> handleLeadDelete(@RequestBody Map<String, Object> payload) {
+        logger.info("=== Zoho Delete Webhook Received ===");
+        String zohoId = extractZohoId(payload);
+        if (zohoId == null) {
+            return ResponseEntity.ok(Map.of("status", "ignored", "reason", "no_id_found"));
+        }
+        boolean deleted = deleteLocalLeadByZohoId(zohoId);
+        return ResponseEntity.ok(Map.of("status", "ok", "deleted", deleted, "zohoId", zohoId));
+    }
+
+    private boolean isDeleteEvent(Map<String, Object> payload) {
+        for (String key : List.of("operation", "action", "event", "Operation", "Action", "Event")) {
+            Object val = payload.get(key);
+            if (val != null && val.toString().toLowerCase().contains("delete")) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private boolean deleteLocalLeadByZohoId(String zohoId) {
+        return leadRepository.findByZohoLeadId(zohoId).map(lead -> {
+            var bookings = bookingRepository.findByLeadId(lead.getId());
+            if (!bookings.isEmpty()) {
+                bookingRepository.deleteAll(bookings);
+            }
+            leadRepository.delete(lead);
+            logger.info("Deleted local Lead {} (zohoId={}) and {} linked bookings", lead.getId(), zohoId, bookings.size());
+            return true;
+        }).orElse(false);
     }
 
     /**

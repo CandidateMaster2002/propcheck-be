@@ -19,19 +19,22 @@ public class LeadController {
     private final com.propchk.be.repository.EngineerRepository engineerRepository;
     private final com.propchk.be.repository.UserRepository userRepository;
     private final com.propchk.be.service.EmailService emailService;
+    private final com.propchk.be.service.ZohoWriteBackService zohoWriteBackService;
 
     public LeadController(ZohoLeadSyncService zohoLeadSyncService, 
                           LeadRepository leadRepository,
                           com.propchk.be.repository.BookingRepository bookingRepository,
                           com.propchk.be.repository.EngineerRepository engineerRepository,
                           com.propchk.be.repository.UserRepository userRepository,
-                          com.propchk.be.service.EmailService emailService) {
+                          com.propchk.be.service.EmailService emailService,
+                          com.propchk.be.service.ZohoWriteBackService zohoWriteBackService) {
         this.zohoLeadSyncService = zohoLeadSyncService;
         this.leadRepository = leadRepository;
         this.bookingRepository = bookingRepository;
         this.engineerRepository = engineerRepository;
         this.userRepository = userRepository;
         this.emailService = emailService;
+        this.zohoWriteBackService = zohoWriteBackService;
     }
 
     @PostMapping("/sync")
@@ -178,7 +181,9 @@ public class LeadController {
     public ResponseEntity<Lead> updateRemarks(@PathVariable Long id, @org.springframework.web.bind.annotation.RequestBody java.util.Map<String, String> payload) {
         return leadRepository.findById(id).map(lead -> {
             lead.setRemarks(payload.get("remarks"));
-            return ResponseEntity.ok(leadRepository.save(lead));
+            Lead saved = leadRepository.save(lead);
+            zohoWriteBackService.pushLeadUpdateAsync(saved);
+            return ResponseEntity.ok(saved);
         }).orElse(ResponseEntity.notFound().build());
     }
 

@@ -23,6 +23,9 @@ public class SystemSettings {
     @Column(nullable = false)
     private boolean whatsappAutomationEnabled = false;
 
+    @Column(nullable = false)
+    private boolean zohoPushEnabled = false;
+
     private Instant updatedAt;
     private String updatedBy;
 }

@@ -58,6 +58,7 @@ public class BookingService {
     private final EmailService emailService;
     private final AdminPortalSyncService adminPortalSyncService;
     private final WatiService watiService;
+    private final ZohoWriteBackService zohoWriteBackService;
 
     public BookingService(BookingRepository bookingRepository,
                           EngineerRepository engineerRepository,
@@ -67,7 +68,8 @@ public class BookingService {
                           TeamsNotificationService teamsNotificationService,
                           EmailService emailService,
                           AdminPortalSyncService adminPortalSyncService,
-                          WatiService watiService) {
+                          WatiService watiService,
+                          ZohoWriteBackService zohoWriteBackService) {
         this.bookingRepository = bookingRepository;
         this.engineerRepository = engineerRepository;
         this.leaveRepository = leaveRepository;
@@ -77,6 +79,7 @@ public class BookingService {
         this.emailService = emailService;
         this.adminPortalSyncService = adminPortalSyncService;
         this.watiService = watiService;
+        this.zohoWriteBackService = zohoWriteBackService;
     }
 
     /**
@@ -294,6 +297,7 @@ public class BookingService {
 
         // Two-Way Sync: Notify external B2C Admin Portal
         adminPortalSyncService.notifyBookingCreated(lead, saved);
+        zohoWriteBackService.pushLeadUpdateAsync(lead);
 
         // Email notification to customer
         try {
@@ -403,6 +407,7 @@ public class BookingService {
                 lead.setInspectionDoneBy(eng.getName());
                 leadRepository.save(lead);
                 adminPortalSyncService.notifyEngineerAssigned(lead, saved, eng);
+                zohoWriteBackService.pushLeadUpdateAsync(lead);
                 String prop = buildPropertyLabel(lead, saved.getCity());
                 String dateStr = saved.getDate().toString();
                 String timeStr = saved.getSlotTime() != null ? saved.getSlotTime() : saved.getSlot();
@@ -463,6 +468,7 @@ public class BookingService {
             lead.setInspectionDateAndTime("CANCELLED");
             leadRepository.save(lead);
             adminPortalSyncService.notifyBookingCancelled(lead, saved, reason);
+            zohoWriteBackService.pushLeadUpdateAsync(lead);
             try {
                 teamsNotificationService.sendCancellationAlertNotification(saved, lead, cancelledBy != null ? cancelledBy : "Operations / Portal");
             } catch (Exception e) {
@@ -516,6 +522,7 @@ public class BookingService {
             lead.setInspectionDateAndTime("POSTPONED");
             leadRepository.save(lead);
             adminPortalSyncService.notifyBookingPostponed(lead, saved, remark);
+            zohoWriteBackService.pushLeadUpdateAsync(lead);
             try {
                 if (lead.getEmail() != null && !lead.getEmail().trim().isEmpty()) {
                     String prop = buildPropertyLabel(lead, saved.getCity());
@@ -580,6 +587,7 @@ public class BookingService {
             leadRepository.findById(booking.getLeadId()).ifPresent(lead -> {
                 lead.setReportStatus("Inspection Done");
                 leadRepository.save(lead);
+                zohoWriteBackService.pushLeadUpdateAsync(lead);
                 try {
                     if (lead.getEmail() != null && !lead.getEmail().trim().isEmpty()) {
                         String prop = buildPropertyLabel(lead, saved.getCity());
@@ -740,6 +748,7 @@ public class BookingService {
 
             // Two-Way Sync: notify external Admin Portal that report has been dispatched
             adminPortalSyncService.notifyReportSent(lead, saved, reportUrl);
+            zohoWriteBackService.pushLeadUpdateAsync(lead);
             try {
                 watiService.notifyReportSent(lead, saved);
             } catch (Exception e) {
@@ -838,6 +847,7 @@ public class BookingService {
 
         // Two-Way Sync: Notify B2C Admin Portal of rescheduled date/time
         adminPortalSyncService.notifyBookingCreated(leadToUpdate, saved);
+        zohoWriteBackService.pushLeadUpdateAsync(leadToUpdate);
 
         try {
             teamsNotificationService.sendRescheduleAlertNotification(saved, leadToUpdate, oldDate, newDate, role);

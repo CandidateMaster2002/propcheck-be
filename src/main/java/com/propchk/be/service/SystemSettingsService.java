@@ -23,6 +23,7 @@ public class SystemSettingsService {
             defaults.setId(DEFAULT_ID);
             defaults.setEmailAutomationEnabled(true);
             defaults.setWhatsappAutomationEnabled(false);
+            defaults.setZohoPushEnabled(false);
             defaults.setUpdatedAt(Instant.now());
             defaults.setUpdatedBy("system");
             return repository.save(defaults);
@@ -37,8 +38,13 @@ public class SystemSettingsService {
         return getSettings().isWhatsappAutomationEnabled();
     }
 
+    public boolean isZohoPushEnabled() {
+        return getSettings().isZohoPushEnabled();
+    }
+
     public SystemSettings updateSettings(Boolean emailAutomationEnabled,
                                          Boolean whatsappAutomationEnabled,
+                                         Boolean zohoPushEnabled,
                                          String updatedBy) {
         SystemSettings settings = getSettings();
         if (emailAutomationEnabled != null) {
@@ -46,6 +52,9 @@ public class SystemSettingsService {
         }
         if (whatsappAutomationEnabled != null) {
             settings.setWhatsappAutomationEnabled(whatsappAutomationEnabled);
+        }
+        if (zohoPushEnabled != null) {
+            settings.setZohoPushEnabled(zohoPushEnabled);
         }
         settings.setUpdatedAt(Instant.now());
         if (updatedBy != null && !updatedBy.isBlank()) {

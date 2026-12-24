@@ -26,6 +26,9 @@ public class SettingsController {
     @Value("${wati.api.token:}")
     private String watiApiToken;
 
+    @Value("${zoho.crm.refresh-token:}")
+    private String zohoRefreshToken;
+
     public SettingsController(SystemSettingsService systemSettingsService, WatiService watiService) {
         this.systemSettingsService = systemSettingsService;
         this.watiService = watiService;
@@ -40,9 +43,10 @@ public class SettingsController {
     public ResponseEntity<Map<String, Object>> updateSettings(@RequestBody Map<String, Object> payload) {
         Boolean emailEnabled = payload.get("emailAutomationEnabled") instanceof Boolean b1 ? b1 : null;
         Boolean whatsappEnabled = payload.get("whatsappAutomationEnabled") instanceof Boolean b2 ? b2 : null;
+        Boolean zohoPushEnabled = payload.get("zohoPushEnabled") instanceof Boolean b3 ? b3 : null;
         String updatedBy = payload.get("updatedBy") != null ? String.valueOf(payload.get("updatedBy")) : "Admin";
 
-        SystemSettings saved = systemSettingsService.updateSettings(emailEnabled, whatsappEnabled, updatedBy);
+        SystemSettings saved = systemSettingsService.updateSettings(emailEnabled, whatsappEnabled, zohoPushEnabled, updatedBy);
         return ResponseEntity.ok(buildResponse(saved));
     }
 
@@ -50,6 +54,8 @@ public class SettingsController {
         Map<String, Object> res = new HashMap<>();
         res.put("emailAutomationEnabled", s.isEmailAutomationEnabled());
         res.put("whatsappAutomationEnabled", s.isWhatsappAutomationEnabled());
+        res.put("zohoPushEnabled", s.isZohoPushEnabled());
+        res.put("zohoConfigured", zohoRefreshToken != null && !zohoRefreshToken.isBlank());
         res.put("smtpConfigured", smtpUsername != null && !smtpUsername.isBlank() && smtpPassword != null && !smtpPassword.isBlank());
         res.put("smtpUsername", smtpUsername != null ? smtpUsername : "");
         res.put("watiEnvEnabled", watiService.isEnabled());

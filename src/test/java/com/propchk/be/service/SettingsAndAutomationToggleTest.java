@@ -31,11 +31,13 @@ class SettingsAndAutomationToggleTest {
         SystemSettings defaults = service.getSettings();
         assertTrue(defaults.isEmailAutomationEnabled());
         assertFalse(defaults.isWhatsappAutomationEnabled());
+        assertFalse(defaults.isZohoPushEnabled());
 
         when(repo.findById(SystemSettingsService.DEFAULT_ID)).thenReturn(Optional.of(defaults));
-        SystemSettings updated = service.updateSettings(false, true, "Pradeep");
+        SystemSettings updated = service.updateSettings(false, true, true, "Pradeep");
         assertFalse(updated.isEmailAutomationEnabled());
         assertTrue(updated.isWhatsappAutomationEnabled());
+        assertTrue(updated.isZohoPushEnabled());
         assertEquals("Pradeep", updated.getUpdatedBy());
     }
 
@@ -79,7 +81,7 @@ class SettingsAndAutomationToggleTest {
     @Test
     void settingsControllerReturnsAndUpdatesState() {
         SystemSettingsRepository repo = mock(SystemSettingsRepository.class);
-        SystemSettings stored = new SystemSettings(1L, true, false, null, "system");
+        SystemSettings stored = new SystemSettings(1L, true, false, false, null, "system");
         when(repo.findById(SystemSettingsService.DEFAULT_ID)).thenReturn(Optional.of(stored));
         when(repo.save(any(SystemSettings.class))).thenAnswer(inv -> inv.getArgument(0));
 
@@ -93,16 +95,19 @@ class SettingsAndAutomationToggleTest {
         assertEquals(200, getRes.getStatusCode().value());
         assertEquals(true, getRes.getBody().get("emailAutomationEnabled"));
         assertEquals(false, getRes.getBody().get("whatsappAutomationEnabled"));
+        assertEquals(false, getRes.getBody().get("zohoPushEnabled"));
         assertEquals(true, getRes.getBody().get("smtpConfigured"));
 
         ResponseEntity<Map<String, Object>> putRes = controller.updateSettings(Map.of(
                 "emailAutomationEnabled", false,
                 "whatsappAutomationEnabled", true,
+                "zohoPushEnabled", true,
                 "updatedBy", "Admin"
         ));
         assertEquals(200, putRes.getStatusCode().value());
         assertEquals(false, putRes.getBody().get("emailAutomationEnabled"));
         assertEquals(true, putRes.getBody().get("whatsappAutomationEnabled"));
+        assertEquals(true, putRes.getBody().get("zohoPushEnabled"));
         assertEquals("Admin", putRes.getBody().get("updatedBy"));
     }
 }
