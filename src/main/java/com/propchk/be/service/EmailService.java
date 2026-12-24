@@ -40,6 +40,12 @@ public class EmailService {
     @Value("${email.relay.secret:propchk_mail_2026}")
     private String emailRelaySecret;
 
+    @Value("${brevo.api.key:}")
+    private String brevoApiKey;
+
+    @Value("${brevo.sender.email:info@propcheck.in}")
+    private String brevoSenderEmail;
+
     public EmailService(JavaMailSender mailSender, SystemSettingsService systemSettingsService) {
         this.mailSender = mailSender;
         this.systemSettingsService = systemSettingsService;
@@ -225,6 +231,38 @@ public class EmailService {
     }
 
     private boolean dispatchEmail(String toEmail, String subject, String htmlBody, String senderName) {
+        if (brevoApiKey != null && !brevoApiKey.trim().isEmpty()) {
+            try {
+                String senderEmail = (brevoSenderEmail != null && !brevoSenderEmail.trim().isEmpty())
+                        ? brevoSenderEmail.trim()
+                        : fromAddress;
+                String json = objectMapper.writeValueAsString(Map.of(
+                        "sender", Map.of("name", senderName, "email", senderEmail),
+                        "to", java.util.List.of(Map.of("email", toEmail)),
+                        "subject", subject,
+                        "htmlContent", htmlBody
+                ));
+                HttpRequest req = HttpRequest.newBuilder()
+                        .uri(URI.create("https://api.brevo.com/v3/smtp/email"))
+                        .timeout(Duration.ofSeconds(15))
+                        .header("api-key", brevoApiKey.trim())
+                        .header("Content-Type", "application/json")
+                        .header("Accept", "application/json")
+                        .POST(HttpRequest.BodyPublishers.ofString(json))
+                        .build();
+                HttpResponse<String> resp = httpClient.send(req, HttpResponse.BodyHandlers.ofString());
+                if (resp.statusCode() >= 200 && resp.statusCode() < 300) {
+                    log.info("Email '{}' sent via Brevo API to {}", subject, toEmail);
+                    return true;
+                }
+                log.error("Brevo API returned {} for {}: {}", resp.statusCode(), toEmail, resp.body());
+                return false;
+            } catch (Exception e) {
+                log.error("Brevo API failed for {}: {}", toEmail, e.getMessage());
+                return false;
+            }
+        }
+
         if (emailRelayUrl != null && !emailRelayUrl.trim().isEmpty()) {
             try {
                 String json = objectMapper.writeValueAsString(Map.of(
