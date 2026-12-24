@@ -81,8 +81,12 @@ public class DataSourceConfig {
         config.setPassword(password);
         config.setMaximumPoolSize(4);
         config.setMinimumIdle(1);
+        config.setConnectionTimeout(30000);
+        config.setInitializationFailTimeout(60000);
         config.setIdleTimeout(60000);
         config.setMaxLifetime(600000);
+        config.addDataSourceProperty("connectTimeout", "30");
+        config.addDataSourceProperty("socketTimeout", "60");
         logger.info("Initializing DataSource with URL: {}", dbUrl);
 
         return new HikariDataSource(config);
