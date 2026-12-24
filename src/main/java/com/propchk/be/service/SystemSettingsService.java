@@ -2,6 +2,10 @@ package com.propchk.be.service;
 
 import com.propchk.be.entity.SystemSettings;
 import com.propchk.be.repository.SystemSettingsRepository;
+import jakarta.annotation.PostConstruct;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
 
 import java.time.Instant;
@@ -9,12 +13,24 @@ import java.time.Instant;
 @Service
 public class SystemSettingsService {
 
+    private static final Logger log = LoggerFactory.getLogger(SystemSettingsService.class);
     public static final Long DEFAULT_ID = 1L;
 
     private final SystemSettingsRepository repository;
+    private final JdbcTemplate jdbcTemplate;
 
-    public SystemSettingsService(SystemSettingsRepository repository) {
+    public SystemSettingsService(SystemSettingsRepository repository, JdbcTemplate jdbcTemplate) {
         this.repository = repository;
+        this.jdbcTemplate = jdbcTemplate;
+    }
+
+    @PostConstruct
+    public void ensureColumns() {
+        try {
+            jdbcTemplate.execute("ALTER TABLE system_settings ADD COLUMN IF NOT EXISTS zoho_push_enabled boolean NOT NULL DEFAULT false");
+        } catch (Exception e) {
+            log.warn("Could not ensure zoho_push_enabled column: {}", e.getMessage());
+        }
     }
 
     public SystemSettings getSettings() {

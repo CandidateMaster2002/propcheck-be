@@ -8,6 +8,7 @@ import jakarta.mail.Session;
 import jakarta.mail.internet.MimeMessage;
 import org.junit.jupiter.api.Test;
 import org.springframework.http.ResponseEntity;
+import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.mail.javamail.JavaMailSender;
 import org.springframework.test.util.ReflectionTestUtils;
 
@@ -27,7 +28,7 @@ class SettingsAndAutomationToggleTest {
         when(repo.findById(SystemSettingsService.DEFAULT_ID)).thenReturn(Optional.empty());
         when(repo.save(any(SystemSettings.class))).thenAnswer(inv -> inv.getArgument(0));
 
-        SystemSettingsService service = new SystemSettingsService(repo);
+        SystemSettingsService service = new SystemSettingsService(repo, mock(JdbcTemplate.class));
         SystemSettings defaults = service.getSettings();
         assertTrue(defaults.isEmailAutomationEnabled());
         assertFalse(defaults.isWhatsappAutomationEnabled());
@@ -85,7 +86,7 @@ class SettingsAndAutomationToggleTest {
         when(repo.findById(SystemSettingsService.DEFAULT_ID)).thenReturn(Optional.of(stored));
         when(repo.save(any(SystemSettings.class))).thenAnswer(inv -> inv.getArgument(0));
 
-        SystemSettingsService settingsService = new SystemSettingsService(repo);
+        SystemSettingsService settingsService = new SystemSettingsService(repo, mock(JdbcTemplate.class));
         WatiService watiService = new WatiService(new ObjectMapper(), settingsService);
         SettingsController controller = new SettingsController(settingsService, watiService);
         ReflectionTestUtils.setField(controller, "smtpUsername", "info@propcheck.in");
