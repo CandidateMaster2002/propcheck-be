@@ -211,7 +211,8 @@ public class LeadController {
                     email,
                     customerUser.getName(),
                     propertyName,
-                    customerUser.getPassword()
+                    customerUser.getPassword(),
+                    true
             );
 
             if (!sent) {

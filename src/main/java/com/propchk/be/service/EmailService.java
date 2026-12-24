@@ -17,6 +17,7 @@ public class EmailService {
     private static final Logger log = LoggerFactory.getLogger(EmailService.class);
 
     private final JavaMailSender mailSender;
+    private final SystemSettingsService systemSettingsService;
 
     @Value("${spring.mail.username:noreply@propcheck.in}")
     private String fromAddress;
@@ -24,8 +25,9 @@ public class EmailService {
     @Value("${portal.frontend.url:https://propchck.netlify.app}")
     private String portalUrl;
 
-    public EmailService(JavaMailSender mailSender) {
+    public EmailService(JavaMailSender mailSender, SystemSettingsService systemSettingsService) {
         this.mailSender = mailSender;
+        this.systemSettingsService = systemSettingsService;
     }
 
     /**
@@ -41,6 +43,20 @@ public class EmailService {
      * @return true if sent successfully, false otherwise
      */
     public boolean sendCustomerWelcomeEmail(String toEmail, String toName, String propertyAddress, String portalPassword) {
+        return sendCustomerWelcomeEmail(toEmail, toName, propertyAddress, portalPassword, false);
+    }
+
+    /**
+     * Sends a welcome & portal credentials email to a customer.
+     *
+     * @param manualOverride if true, sends even when automatic email automation is toggled off
+     * @return true if sent successfully, false otherwise
+     */
+    public boolean sendCustomerWelcomeEmail(String toEmail, String toName, String propertyAddress, String portalPassword, boolean manualOverride) {
+        if (!manualOverride && !systemSettingsService.isEmailAutomationEnabled()) {
+            log.info("Skipping automated welcome email to {} (email automation disabled in Settings)", toEmail);
+            return false;
+        }
         if (toEmail == null || toEmail.trim().isEmpty()) {
             log.warn("Cannot send welcome email: recipient email is missing");
             return false;
@@ -118,6 +134,10 @@ public class EmailService {
                                        String introHtml, String propertyAddress,
                                        String inspectionDate, String inspectionTime,
                                        boolean includeCutoffNotice) {
+        if (!systemSettingsService.isEmailAutomationEnabled()) {
+            log.info("Skipping automated booking email '{}' to {} (email automation disabled in Settings)", heading, toEmail);
+            return;
+        }
         if (toEmail == null || toEmail.trim().isEmpty()) {
             log.warn("Cannot send booking status email '{}': recipient email is missing", heading);
             return;
@@ -150,6 +170,10 @@ public class EmailService {
                                           String customerName, String propertyAddress,
                                           String inspectionDate, String inspectionTime,
                                           String customerPhone) {
+        if (!systemSettingsService.isEmailAutomationEnabled()) {
+            log.info("Skipping automated engineer assignment email to {} (email automation disabled in Settings)", engineerEmail);
+            return;
+        }
         if (engineerEmail == null || engineerEmail.trim().isEmpty()) {
             return;
         }
@@ -197,6 +221,10 @@ public class EmailService {
     }
 
     public void sendInspectionReportEmail(String toEmail, String toName, String propertyAddress, String reportUrl, Integer insScore, Long bookingId) {
+        if (!systemSettingsService.isEmailAutomationEnabled()) {
+            log.info("Skipping automated inspection report email to {} (email automation disabled in Settings)", toEmail);
+            return;
+        }
         if (toEmail == null || toEmail.trim().isEmpty()) {
             log.warn("Cannot send inspection report email: recipient email is missing");
             return;

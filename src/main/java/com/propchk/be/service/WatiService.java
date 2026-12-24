@@ -40,6 +40,7 @@ public class WatiService {
 
     private final HttpClient httpClient;
     private final ObjectMapper objectMapper;
+    private final SystemSettingsService systemSettingsService;
 
     @Value("${wati.api.url:https://live-mt-server.wati.io/12103}")
     private String watiApiUrl;
@@ -77,8 +78,9 @@ public class WatiService {
     @Value("${wati.template.report-sent:}")
     private String reportSentTemplate;
 
-    public WatiService(ObjectMapper objectMapper) {
+    public WatiService(ObjectMapper objectMapper, SystemSettingsService systemSettingsService) {
         this.objectMapper = objectMapper;
+        this.systemSettingsService = systemSettingsService;
         this.httpClient = HttpClient.newBuilder()
                 .version(HttpClient.Version.HTTP_1_1)
                 .connectTimeout(Duration.ofSeconds(10))
@@ -92,6 +94,10 @@ public class WatiService {
     public boolean isConfigured() {
         return watiEnabled && watiApiToken != null && !watiApiToken.trim().isEmpty()
                 && watiApiUrl != null && !watiApiUrl.trim().isEmpty();
+    }
+
+    public boolean isAutomationEnabled() {
+        return isConfigured() && systemSettingsService.isWhatsappAutomationEnabled();
     }
 
     public String getApiUrl() {
@@ -314,49 +320,49 @@ public class WatiService {
     // ─── Lifecycle Helpers (no-op unless WATI_ENABLED=true and template configured) ───
 
     public void notifyWelcomeIfConfigured(Lead lead) {
-        if (!isConfigured() || welcomeTemplate.isBlank() || lead == null || lead.getPhone() == null) return;
+        if (!isAutomationEnabled() || welcomeTemplate.isBlank() || lead == null || lead.getPhone() == null) return;
         sendTemplateMessage(lead.getPhone(), welcomeTemplate, "propcheck_welcome", buildLeadParams(lead, null, null, null));
     }
 
     public void notifyBookingCreated(Lead lead, Booking booking) {
-        if (!isConfigured() || lead == null || lead.getPhone() == null || booking == null) return;
+        if (!isAutomationEnabled() || lead == null || lead.getPhone() == null || booking == null) return;
         String tpl = "PENDING_APPROVAL".equals(booking.getStatus()) ? bookingPendingTemplate : bookingConfirmedTemplate;
         if (tpl == null || tpl.isBlank()) return;
         sendTemplateMessage(lead.getPhone(), tpl, "propcheck_booking_created", buildLeadParams(lead, booking, null, null));
     }
 
     public void notifyBookingApproved(Lead lead, Booking booking) {
-        if (!isConfigured() || bookingConfirmedTemplate.isBlank() || lead == null || lead.getPhone() == null) return;
+        if (!isAutomationEnabled() || bookingConfirmedTemplate.isBlank() || lead == null || lead.getPhone() == null) return;
         sendTemplateMessage(lead.getPhone(), bookingConfirmedTemplate, "propcheck_booking_approved", buildLeadParams(lead, booking, null, null));
     }
 
     public void notifyEngineerAssigned(Lead lead, Booking booking, Engineer engineer) {
-        if (!isConfigured() || engineerAssignedTemplate.isBlank() || lead == null || lead.getPhone() == null) return;
+        if (!isAutomationEnabled() || engineerAssignedTemplate.isBlank() || lead == null || lead.getPhone() == null) return;
         sendTemplateMessage(lead.getPhone(), engineerAssignedTemplate, "propcheck_engineer_assigned", buildLeadParams(lead, booking, engineer, null));
     }
 
     public void notifyBookingRescheduled(Lead lead, Booking booking, String oldDate) {
-        if (!isConfigured() || bookingRescheduledTemplate.isBlank() || lead == null || lead.getPhone() == null) return;
+        if (!isAutomationEnabled() || bookingRescheduledTemplate.isBlank() || lead == null || lead.getPhone() == null) return;
         sendTemplateMessage(lead.getPhone(), bookingRescheduledTemplate, "propcheck_booking_rescheduled", buildLeadParams(lead, booking, null, oldDate));
     }
 
     public void notifyBookingPostponed(Lead lead, Booking booking) {
-        if (!isConfigured() || bookingPostponedTemplate.isBlank() || lead == null || lead.getPhone() == null) return;
+        if (!isAutomationEnabled() || bookingPostponedTemplate.isBlank() || lead == null || lead.getPhone() == null) return;
         sendTemplateMessage(lead.getPhone(), bookingPostponedTemplate, "propcheck_booking_postponed", buildLeadParams(lead, booking, null, null));
     }
 
     public void notifyBookingCancelled(Lead lead, Booking booking) {
-        if (!isConfigured() || bookingCancelledTemplate.isBlank() || lead == null || lead.getPhone() == null) return;
+        if (!isAutomationEnabled() || bookingCancelledTemplate.isBlank() || lead == null || lead.getPhone() == null) return;
         sendTemplateMessage(lead.getPhone(), bookingCancelledTemplate, "propcheck_booking_cancelled", buildLeadParams(lead, booking, null, null));
     }
 
     public void notifyInspectionDone(Lead lead, Booking booking) {
-        if (!isConfigured() || inspectionDoneTemplate.isBlank() || lead == null || lead.getPhone() == null) return;
+        if (!isAutomationEnabled() || inspectionDoneTemplate.isBlank() || lead == null || lead.getPhone() == null) return;
         sendTemplateMessage(lead.getPhone(), inspectionDoneTemplate, "propcheck_inspection_done", buildLeadParams(lead, booking, null, null));
     }
 
     public void notifyReportSent(Lead lead, Booking booking) {
-        if (!isConfigured() || reportSentTemplate.isBlank() || lead == null || lead.getPhone() == null) return;
+        if (!isAutomationEnabled() || reportSentTemplate.isBlank() || lead == null || lead.getPhone() == null) return;
         sendTemplateMessage(lead.getPhone(), reportSentTemplate, "propcheck_report_sent", buildLeadParams(lead, booking, null, null));
     }
 
