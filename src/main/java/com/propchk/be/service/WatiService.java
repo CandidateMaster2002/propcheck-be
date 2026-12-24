@@ -78,6 +78,9 @@ public class WatiService {
     @Value("${wati.template.report-sent:}")
     private String reportSentTemplate;
 
+    @Value("${portal.frontend.url:https://propchck.netlify.app}")
+    private String portalUrl;
+
     public WatiService(ObjectMapper objectMapper, SystemSettingsService systemSettingsService) {
         this.objectMapper = objectMapper;
         this.systemSettingsService = systemSettingsService;
@@ -422,6 +425,13 @@ public class WatiService {
         params.add(Map.of("name", "technician_phone", "value", "+91 8822 22 8822"));
         params.add(Map.of("name", "report_status", "value", lead.getReportStatus() != null ? lead.getReportStatus() : "Available on Portal"));
         params.add(Map.of("name", "reschedule_reason", "value", "Updated via PropCheck Portal"));
+        params.add(Map.of("name", "portal_url", "value", portalUrl));
+        if (lead.getEmail() != null) {
+            params.add(Map.of("name", "login_email", "value", lead.getEmail().trim()));
+        }
+        params.add(Map.of("name", "portal_password", "value", "123password"));
+        params.add(Map.of("name", "postpone_reason", "value", booking != null && booking.getPostponeReason() != null ? booking.getPostponeReason() : "Postponed via portal"));
+        params.add(Map.of("name", "cancel_reason", "value", booking != null && booking.getCancelReason() != null ? booking.getCancelReason() : "Cancelled via portal"));
         return params;
     }
 
