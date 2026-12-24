@@ -1,5 +1,6 @@
 package com.propchk.be.service;
 
+import com.fasterxml.jackson.databind.ObjectMapper;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
@@ -10,6 +11,12 @@ import org.springframework.stereotype.Service;
 
 import jakarta.mail.MessagingException;
 import jakarta.mail.internet.MimeMessage;
+import java.net.URI;
+import java.net.http.HttpClient;
+import java.net.http.HttpRequest;
+import java.net.http.HttpResponse;
+import java.time.Duration;
+import java.util.Map;
 
 @Service
 public class EmailService {
@@ -18,6 +25,8 @@ public class EmailService {
 
     private final JavaMailSender mailSender;
     private final SystemSettingsService systemSettingsService;
+    private final HttpClient httpClient;
+    private final ObjectMapper objectMapper;
 
     @Value("${spring.mail.username:noreply@propcheck.in}")
     private String fromAddress;
@@ -25,9 +34,20 @@ public class EmailService {
     @Value("${portal.frontend.url:https://propchck.netlify.app}")
     private String portalUrl;
 
+    @Value("${email.relay.url:}")
+    private String emailRelayUrl;
+
+    @Value("${email.relay.secret:propchk_mail_2026}")
+    private String emailRelaySecret;
+
     public EmailService(JavaMailSender mailSender, SystemSettingsService systemSettingsService) {
         this.mailSender = mailSender;
         this.systemSettingsService = systemSettingsService;
+        this.objectMapper = new ObjectMapper();
+        this.httpClient = HttpClient.newBuilder()
+                .followRedirects(HttpClient.Redirect.NORMAL)
+                .connectTimeout(Duration.ofSeconds(10))
+                .build();
     }
 
     /**
@@ -61,27 +81,13 @@ public class EmailService {
             log.warn("Cannot send welcome email: recipient email is missing");
             return false;
         }
-        try {
-            MimeMessage message = mailSender.createMimeMessage();
-            MimeMessageHelper helper = new MimeMessageHelper(message, true, "UTF-8");
-
-            helper.setFrom(fromAddress, "PropCheck Team");
-            helper.setTo(toEmail.trim());
-            helper.setSubject("Welcome to PropCheck – Your Customer Portal Login Details");
-
-            String htmlBody = buildWelcomeHtml(toName, propertyAddress, toEmail.trim(), portalPassword);
-            helper.setText(htmlBody, true);
-
-            mailSender.send(message);
-            log.info("Welcome email sent to {}", toEmail);
-            return true;
-        } catch (MailException | MessagingException e) {
-            log.error("Failed to send welcome email to {}: {}", toEmail, e.getMessage());
-            return false;
-        } catch (Exception e) {
-            log.error("Unexpected error sending welcome email to {}: {}", toEmail, e.getMessage());
-            return false;
-        }
+        String htmlBody = buildWelcomeHtml(toName, propertyAddress, toEmail.trim(), portalPassword);
+        return dispatchEmail(
+                toEmail.trim(),
+                "Welcome to PropCheck – Your Customer Portal Login Details",
+                htmlBody,
+                "PropCheck Team"
+        );
     }
 
     /**
@@ -142,25 +148,9 @@ public class EmailService {
             log.warn("Cannot send booking status email '{}': recipient email is missing", heading);
             return;
         }
-        try {
-            MimeMessage message = mailSender.createMimeMessage();
-            MimeMessageHelper helper = new MimeMessageHelper(message, true, "UTF-8");
-
-            helper.setFrom(fromAddress, "PropCheck Team");
-            helper.setTo(toEmail.trim());
-            helper.setSubject(subject);
-
-            String htmlBody = buildBookingStatusHtml(heading, badgeText, badgeBg, badgeColor,
-                    introHtml, propertyAddress, inspectionDate, inspectionTime, includeCutoffNotice);
-            helper.setText(htmlBody, true);
-
-            mailSender.send(message);
-            log.info("Booking email '{}' sent to {}", heading, toEmail);
-        } catch (MailException | MessagingException e) {
-            log.error("Failed to send booking email '{}' to {}: {}", heading, toEmail, e.getMessage());
-        } catch (Exception e) {
-            log.error("Unexpected error sending booking email '{}' to {}: {}", heading, toEmail, e.getMessage());
-        }
+        String htmlBody = buildBookingStatusHtml(heading, badgeText, badgeBg, badgeColor,
+                introHtml, propertyAddress, inspectionDate, inspectionTime, includeCutoffNotice);
+        dispatchEmail(toEmail.trim(), subject, htmlBody, "PropCheck Team");
     }
 
     /**
@@ -177,40 +167,32 @@ public class EmailService {
         if (engineerEmail == null || engineerEmail.trim().isEmpty()) {
             return;
         }
-        try {
-            MimeMessage message = mailSender.createMimeMessage();
-            MimeMessageHelper helper = new MimeMessageHelper(message, true, "UTF-8");
+        String htmlBody = "<!DOCTYPE html><html><body style='font-family:Arial,sans-serif;color:#333;'>"
+                + "<div style='max-width:600px;margin:auto;padding:24px;border:1px solid #e5e7eb;border-radius:8px;'>"
+                + "<h2 style='color:#1d4ed8;'>New Inspection Assigned</h2>"
+                + "<p>Hi <strong>" + escapeHtml(engineerName != null ? engineerName : "Engineer") + "</strong>,</p>"
+                + "<p>You have been assigned to a property inspection. Please review the details below:</p>"
+                + "<table style='width:100%;border-collapse:collapse;margin:16px 0;'>"
+                + "<tr><td style='padding:8px;background:#f3f4f6;font-weight:bold;width:40%;'>Customer</td>"
+                + "<td style='padding:8px;'>" + escapeHtml(customerName != null ? customerName : "N/A") + "</td></tr>"
+                + "<tr><td style='padding:8px;background:#f3f4f6;font-weight:bold;'>Phone</td>"
+                + "<td style='padding:8px;'>" + escapeHtml(customerPhone != null ? customerPhone : "N/A") + "</td></tr>"
+                + "<tr><td style='padding:8px;background:#f3f4f6;font-weight:bold;'>Property</td>"
+                + "<td style='padding:8px;'>" + escapeHtml(propertyAddress != null ? propertyAddress : "N/A") + "</td></tr>"
+                + "<tr><td style='padding:8px;background:#f3f4f6;font-weight:bold;'>Date &amp; Time</td>"
+                + "<td style='padding:8px;'>" + escapeHtml(inspectionDate) + " at " + escapeHtml(inspectionTime) + "</td></tr>"
+                + "</table>"
+                + "<p>Please open the <strong>PropCheck Inspector App</strong> to view the checklist and complete the inspection.</p>"
+                + "<hr style='margin:24px 0;border:none;border-top:1px solid #e5e7eb;'/>"
+                + "<p style='font-size:12px;color:#9ca3af;'>PropCheck Operations</p>"
+                + "</div></body></html>";
 
-            helper.setFrom(fromAddress, "PropCheck Operations");
-            helper.setTo(engineerEmail.trim());
-            helper.setSubject("New Inspection Assigned – " + inspectionDate + " (" + inspectionTime + ")");
-
-            String htmlBody = "<!DOCTYPE html><html><body style='font-family:Arial,sans-serif;color:#333;'>"
-                    + "<div style='max-width:600px;margin:auto;padding:24px;border:1px solid #e5e7eb;border-radius:8px;'>"
-                    + "<h2 style='color:#1d4ed8;'>New Inspection Assigned</h2>"
-                    + "<p>Hi <strong>" + escapeHtml(engineerName != null ? engineerName : "Engineer") + "</strong>,</p>"
-                    + "<p>You have been assigned to a property inspection. Please review the details below:</p>"
-                    + "<table style='width:100%;border-collapse:collapse;margin:16px 0;'>"
-                    + "<tr><td style='padding:8px;background:#f3f4f6;font-weight:bold;width:40%;'>Customer</td>"
-                    + "<td style='padding:8px;'>" + escapeHtml(customerName != null ? customerName : "N/A") + "</td></tr>"
-                    + "<tr><td style='padding:8px;background:#f3f4f6;font-weight:bold;'>Phone</td>"
-                    + "<td style='padding:8px;'>" + escapeHtml(customerPhone != null ? customerPhone : "N/A") + "</td></tr>"
-                    + "<tr><td style='padding:8px;background:#f3f4f6;font-weight:bold;'>Property</td>"
-                    + "<td style='padding:8px;'>" + escapeHtml(propertyAddress != null ? propertyAddress : "N/A") + "</td></tr>"
-                    + "<tr><td style='padding:8px;background:#f3f4f6;font-weight:bold;'>Date &amp; Time</td>"
-                    + "<td style='padding:8px;'>" + escapeHtml(inspectionDate) + " at " + escapeHtml(inspectionTime) + "</td></tr>"
-                    + "</table>"
-                    + "<p>Please open the <strong>PropCheck Inspector App</strong> to view the checklist and complete the inspection.</p>"
-                    + "<hr style='margin:24px 0;border:none;border-top:1px solid #e5e7eb;'/>"
-                    + "<p style='font-size:12px;color:#9ca3af;'>PropCheck Operations</p>"
-                    + "</div></body></html>";
-
-            helper.setText(htmlBody, true);
-            mailSender.send(message);
-            log.info("Engineer assignment email sent to {}", engineerEmail);
-        } catch (Exception e) {
-            log.error("Failed to send engineer assignment email to {}: {}", engineerEmail, e.getMessage());
-        }
+        dispatchEmail(
+                engineerEmail.trim(),
+                "New Inspection Assigned – " + inspectionDate + " (" + inspectionTime + ")",
+                htmlBody,
+                "PropCheck Operations"
+        );
     }
 
     /**
@@ -229,27 +211,64 @@ public class EmailService {
             log.warn("Cannot send inspection report email: recipient email is missing");
             return;
         }
+        String effectiveUrl = (reportUrl != null && !reportUrl.trim().isEmpty())
+                ? reportUrl.trim()
+                : (bookingId != null ? (portalUrl + "/reports/" + bookingId) : (portalUrl + "/my-bookings"));
+
+        String htmlBody = buildReportHtml(toName, propertyAddress, effectiveUrl, insScore);
+        dispatchEmail(
+                toEmail.trim(),
+                "Your PropCheck Inspection Report is Ready – " + (propertyAddress != null ? propertyAddress : "Property"),
+                htmlBody,
+                "PropCheck Quality Team"
+        );
+    }
+
+    private boolean dispatchEmail(String toEmail, String subject, String htmlBody, String senderName) {
+        if (emailRelayUrl != null && !emailRelayUrl.trim().isEmpty()) {
+            try {
+                String json = objectMapper.writeValueAsString(Map.of(
+                        "secret", emailRelaySecret != null ? emailRelaySecret : "",
+                        "to", toEmail,
+                        "subject", subject,
+                        "htmlBody", htmlBody,
+                        "senderName", senderName
+                ));
+                HttpRequest req = HttpRequest.newBuilder()
+                        .uri(URI.create(emailRelayUrl.trim()))
+                        .timeout(Duration.ofSeconds(15))
+                        .header("Content-Type", "application/json")
+                        .POST(HttpRequest.BodyPublishers.ofString(json))
+                        .build();
+                HttpResponse<String> resp = httpClient.send(req, HttpResponse.BodyHandlers.ofString());
+                if (resp.statusCode() >= 200 && resp.statusCode() < 300) {
+                    log.info("Email '{}' sent via HTTPS relay to {}", subject, toEmail);
+                    return true;
+                }
+                log.error("HTTPS email relay returned {} for {}: {}", resp.statusCode(), toEmail, resp.body());
+                return false;
+            } catch (Exception e) {
+                log.error("HTTPS email relay failed for {}: {}", toEmail, e.getMessage());
+                return false;
+            }
+        }
+
         try {
             MimeMessage message = mailSender.createMimeMessage();
             MimeMessageHelper helper = new MimeMessageHelper(message, true, "UTF-8");
-
-            helper.setFrom(fromAddress, "PropCheck Quality Team");
-            helper.setTo(toEmail.trim());
-            helper.setSubject("Your PropCheck Inspection Report is Ready – " + (propertyAddress != null ? propertyAddress : "Property"));
-
-            String effectiveUrl = (reportUrl != null && !reportUrl.trim().isEmpty())
-                    ? reportUrl.trim()
-                    : (bookingId != null ? (portalUrl + "/reports/" + bookingId) : (portalUrl + "/my-bookings"));
-
-            String htmlBody = buildReportHtml(toName, propertyAddress, effectiveUrl, insScore);
+            helper.setFrom(fromAddress, senderName);
+            helper.setTo(toEmail);
+            helper.setSubject(subject);
             helper.setText(htmlBody, true);
-
             mailSender.send(message);
-            log.info("Inspection report email successfully sent to {}", toEmail);
+            log.info("Email '{}' sent via SMTP to {}", subject, toEmail);
+            return true;
         } catch (MailException | MessagingException e) {
-            log.error("Failed to send inspection report email to {}: {}", toEmail, e.getMessage());
+            log.error("Failed to send email '{}' to {}: {}", subject, toEmail, e.getMessage());
+            return false;
         } catch (Exception e) {
-            log.error("Unexpected error sending inspection report email to {}: {}", toEmail, e.getMessage());
+            log.error("Unexpected error sending email '{}' to {}: {}", subject, toEmail, e.getMessage());
+            return false;
         }
     }
 
