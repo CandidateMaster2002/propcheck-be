@@ -368,33 +368,78 @@ public class WatiService {
 
     private List<Map<String, String>> buildLeadParams(Lead lead, Booking booking, Engineer engineer, String oldDate) {
         List<Map<String, String>> params = new ArrayList<>();
-        if (lead.getCustomerName() != null) {
-            params.add(Map.of("name", "first_name", "value", lead.getCustomerName()));
-        }
+        String customerName = lead.getCustomerName() != null ? lead.getCustomerName() : "Customer";
+        params.add(Map.of("name", "first_name", "value", customerName));
+        params.add(Map.of("name", "customer_name", "value", customerName));
+
         if (lead.getPhone() != null) {
-            params.add(Map.of("name", "phone", "value", normalizePhone(lead.getPhone())));
+            String normalized = normalizePhone(lead.getPhone());
+            params.add(Map.of("name", "phone", "value", normalized));
+            params.add(Map.of("name", "customer_phone", "value", normalized));
         }
+
+        String serviceName = (lead.getInspectionType() != null && !lead.getInspectionType().isBlank())
+                ? lead.getInspectionType()
+                : "Property Inspection";
+        params.add(Map.of("name", "service_name", "value", serviceName));
+
+        String address = buildAddress(lead, booking);
+        params.add(Map.of("name", "property_address", "value", address));
+
+        Double amt = lead.getTotalRevenue() != null ? lead.getTotalRevenue() : lead.getInspectionCost();
+        params.add(Map.of("name", "total_amount", "value", amt != null ? ("INR " + amt.longValue()) : "Paid"));
+
         if (booking != null) {
             if (booking.getId() != null) {
                 params.add(Map.of("name", "booking_id", "value", String.valueOf(booking.getId())));
             }
             if (booking.getDate() != null) {
-                params.add(Map.of("name", "new_date", "value", booking.getDate().toString()));
+                String dateStr = booking.getDate().toString();
+                params.add(Map.of("name", "new_date", "value", dateStr));
+                params.add(Map.of("name", "booking_date", "value", dateStr));
+                params.add(Map.of("name", "completion_date", "value", dateStr));
             }
-            if (booking.getSlotTime() != null) {
-                params.add(Map.of("name", "new_time", "value", booking.getSlotTime()));
-            }
+            String timeStr = booking.getSlotTime() != null ? booking.getSlotTime() : (booking.getSlot() != null ? booking.getSlot() : "Scheduled Slot");
+            params.add(Map.of("name", "new_time", "value", timeStr));
+            params.add(Map.of("name", "booking_time", "value", timeStr));
+            params.add(Map.of("name", "completion_time", "value", timeStr));
             if (booking.getStatus() != null) {
                 params.add(Map.of("name", "lead_stage", "value", booking.getStatus()));
             }
+        } else {
+            params.add(Map.of("name", "completion_date", "value", java.time.LocalDate.now().toString()));
         }
+
         if (oldDate != null) {
             params.add(Map.of("name", "old_date", "value", oldDate));
+            params.add(Map.of("name", "old_time", "value", "Previous Slot"));
         }
-        if (engineer != null && engineer.getName() != null) {
-            params.add(Map.of("name", "technician_name", "value", engineer.getName()));
-        }
+
+        String techName = (engineer != null && engineer.getName() != null)
+                ? engineer.getName()
+                : (lead.getInspectionDoneBy() != null && !lead.getInspectionDoneBy().isBlank() ? lead.getInspectionDoneBy() : "PropCheck Engineer");
+        params.add(Map.of("name", "technician_name", "value", techName));
+        params.add(Map.of("name", "technician_phone", "value", "+91 8822 22 8822"));
+        params.add(Map.of("name", "report_status", "value", lead.getReportStatus() != null ? lead.getReportStatus() : "Available on Portal"));
+        params.add(Map.of("name", "reschedule_reason", "value", "Updated via PropCheck Portal"));
         return params;
+    }
+
+    private String buildAddress(Lead lead, Booking booking) {
+        StringBuilder sb = new StringBuilder();
+        if (lead.getProjectName() != null && !lead.getProjectName().isBlank()) sb.append(lead.getProjectName().trim());
+        if (lead.getFlatNo() != null && !lead.getFlatNo().isBlank()) {
+            if (!sb.isEmpty()) sb.append(", ");
+            sb.append("Unit ").append(lead.getFlatNo().trim());
+        }
+        String city = (lead.getCity() != null && !lead.getCity().isBlank())
+                ? lead.getCity()
+                : (booking != null ? booking.getCity() : null);
+        if (city != null && !city.isBlank()) {
+            if (!sb.isEmpty()) sb.append(", ");
+            sb.append(city.trim());
+        }
+        return sb.isEmpty() ? "Your Property" : sb.toString();
     }
 
     private String extractBodyText(Map<?, ?> tpl) {
